@@ -1,5 +1,5 @@
-"""The Lulu's Little Mischief (@LuluLittleMischief) engine. Runs on GitHub (.github/workflows/lulu.yml) with the
-channel's own free keys only: its Gemini key (writing and voices) and its Kaggle account (pictures and motion).
+"""The Lulu's Little Mischief (@LuluLittleMischief) engine. Runs on GitHub (.github/workflows/lulu.yml): the
+channel's own free Gemini key (writing and voices) and the owner's Kaggle GPU (pictures and motion).
 
     python engine/make.py tick    every hour: finish the episode Kaggle has made, or start the day's episode
     python engine/make.py start   start an episode now (for the first days or a manual extra one)
@@ -27,7 +27,8 @@ STATE = os.environ.get("LULU_STATE", "lulu_state")
 OUT = os.environ.get("LULU_OUT", "lulu_out")
 ART_OUT = os.environ.get("ART_OUT", "art_out")
 WORK = os.path.join(OUT, "work")
-USER = "lululittlemischief"                      # the channel's own Kaggle account
+USER = "wondervault"           # the owner's Kaggle account (GPU only; owner's choice 2026-12-22: Kaggle allows one
+                               # account per person, so the channel's own Kaggle account cannot get a GPU)
 KERNEL = f"{USER}/lulu-motion"
 ART_KERNEL = f"{USER}/lulu-art"
 BUDGET = 4.0 * 3600            # Kaggle time for the clips of one episode

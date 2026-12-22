@@ -2,12 +2,12 @@
 
 The engine of the YouTube Shorts channel **Lulu's Little Mischief** ([@LuluLittleMischief](https://www.youtube.com/@LuluLittleMischief)):
 English 3D cartoon Shorts about Lulu, a 3-year-old whose innocent mischief drives her family crazy. A separate
-project with its own Google account, Gemini key, Kaggle account and repository.
+project with its own Google account, Gemini key and repository; the GPU work runs on the owner's Kaggle account.
 
 ## How an episode is made (all free)
 1. **Writing:** Gemini (the channel's own free key) writes one episode of one of six series: 6 scenes, short
    spoken lines, a hook, an escalation and a twist, and never repeats an earlier episode.
-2. **Pictures:** Z-Image-Turbo draws every scene on the channel's free Kaggle GPU (T4 x2).
+2. **Pictures:** Z-Image-Turbo draws every scene on the owner's free Kaggle GPU (T4 x2, 30 hours a week).
 3. **Motion:** Wan2.2-I2V moves every picture for 5 seconds on the same Kaggle job; Real-ESRGAN brings it to 1080x1920.
 4. **Voices and captions:** Gemini TTS (one fixed voice per character), big word captions, 32 fps, loudness -14 LUFS.
 5. **Publishing:** the finished Short goes to the `out` branch; the channel's uploader (Google Apps Script on the
@@ -18,7 +18,7 @@ project with its own Google account, Gemini key, Kaggle account and repository.
   (one a day from 15:00 UTC). An episode waiting on Kaggle is kept in `pending.json` on the `state` branch, so a busy
   Kaggle only delays it.
 - Manual: run the workflow with mode `start` (an episode now) or `art` (profile pictures and banners).
-- Secrets: `GEMINI_API_KEY`, `KAGGLE_API_TOKEN` (account `lululittlemischief`, phone-verified for GPU).
+- Secrets: `GEMINI_API_KEY` (the channel's Google account), `KAGGLE_API_TOKEN` (the owner's Kaggle account `wondervault`).
 
 ## Files
 - `engine/cast.py` — the characters' looks and voices, the six series.

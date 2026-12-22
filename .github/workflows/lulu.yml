@@ -1,5 +1,5 @@
-# Lulu's Little Mischief (@LuluLittleMischief): the whole channel engine (engine/make.py), with the channel's own
-# free keys only (repository secrets GEMINI_API_KEY and KAGGLE_API_TOKEN). Every hour: finish the episode the
+# Lulu's Little Mischief (@LuluLittleMischief): the whole channel engine (engine/make.py). Secrets: GEMINI_API_KEY
+# (the channel's own free key) and KAGGLE_API_TOKEN (the owner's Kaggle GPU). Every hour: finish the episode the
 # channel's Kaggle job has made, or start the day's episode. Finished Shorts go to the out branch, where the
 # channel's uploader (Google Apps Script on the channel's account, engine/uploader.gs) publishes them.
 name: lulu
