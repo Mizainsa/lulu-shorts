@@ -103,6 +103,8 @@ What is going on for the viewers right now (use it so the episode feels like tod
 TIMELY
 - If Christmas, New Year or another big family holiday is 4 days away or less, make this episode a holiday special \
 of its series (decorations, presents, cookies for Santa, holiday dinner, countdown, party hats).
+- The real weather where the viewers live may set the scene (a rainy day stuck indoors, a snow day, a hot \
+Australian Christmas) when it helps the joke. Dad may tell one groan-worthy dad joke if it fits.
 - Otherwise you may build the situation on ONE of today's fun days (a cookie day, a pajama day...) or borrow ONE of \
 today's trending topics, only if it is family-safe and fits a toddler's home naturally (a gadget, the weather, a \
 popular game or dance, AI and robots). Never news tragedies, crime, politics, real people, sports results or brands.
