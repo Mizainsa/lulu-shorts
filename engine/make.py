@@ -30,6 +30,9 @@ OUT = os.environ.get("LULU_OUT", "lulu_out")
 ART_OUT = os.environ.get("ART_OUT", "art_out")
 WORK = os.path.join(OUT, "work")
 GPU_RAW = "https://raw.githubusercontent.com/Mizainsa/yt-auto/lulu-gpu/"   # the owner's GPU helper hands results here
+# the channel's own public numbers, served by its uploader (engine/uploader.gs doGet, deployment "stats")
+STATS_URL = ("https://script.google.com/macros/s/AKfycbyXu63S2e81ehIrEFDhd79cdC0XVrdfNT2o63ZxRvGzYUX0R8kPhFTCSOEGoDZw6jWLUQ"
+             "/exec")
 IMG_W, IMG_H = 720, 1248       # the 480x832 shape of the motion model, drawn larger
 FPS = 32
 FONT_NAME = "Luckiest Guy"
@@ -94,19 +97,25 @@ This episode's series: "SERIES_NAME" — SERIES_ABOUT
 This is episode EPISODE_NO of the series.
 Earlier episodes of the channel (do NOT repeat their situation or joke): EARLIER
 
+What the channel's own numbers say so far: LESSONS
+
 What is going on for the viewers right now (use it so the episode feels like today):
 TIMELY
 - If Christmas, New Year or another big family holiday is 4 days away or less, make this episode a holiday special \
 of its series (decorations, presents, cookies for Santa, holiday dinner, countdown, party hats).
-- You may borrow ONE of today's trending topics only if it is family-safe and fits a toddler's home naturally (a \
-gadget, the weather, a popular game or dance, AI and robots). Never news tragedies, crime, politics, real people, \
-sports results or brands.
+- Otherwise you may build the situation on ONE of today's fun days (a cookie day, a pajama day...) or borrow ONE of \
+today's trending topics, only if it is family-safe and fits a toddler's home naturally (a gadget, the weather, a \
+popular game or dance, AI and robots). Never news tragedies, crime, politics, real people, sports results or brands.
 
 How a Short is built:
 - Exactly 6 scenes. Each scene becomes ONE 5-second animated shot made from a single still picture, so each scene \
 shows ONE simple, clear moment with small, natural movement that fits in 5 seconds (pouring, giggling, a slow head \
 turn, hiding something behind the back, a gasp, a hug, a tiny dance). No cuts inside a scene, no complex action, \
 no crowds; at most 3 characters in a picture, with the faces clearly visible.
+- Every episode must be its own story: a fresh setup, a different twist and a different outcome from the earlier \
+episodes (not "Lulu breaks something, Mom gasps" again). Vary who discovers what, where it happens and how it ends \
+(Lulu wins, Max gets blamed, Dad joins in, Grandma covers for her, the robot "helps"...). The jokes land for \
+PARENTS (their tired, loving point of view), not for small children.
 - Scene 1 is the hook: open on the funniest or most surprising moment (the mess is already there, or a grown-up \
 discovers something), so a viewer must keep watching to know how it happened. Scenes 2-5 tell how it happened and \
 escalate. Scene 6 is the punchline: a sweet or funny twist that makes people replay and comment.
@@ -120,7 +129,8 @@ camera (eye level, medium or medium-close shot), warm light. Use the tokens for 
 screens with writing in the picture.
 - "motion": what moves during the 5 seconds and how the camera moves (slow push-in, gentle pan or still), using \
 the tokens. Keep it small and natural.
-- "title": a catchy YouTube title, at most 60 characters, curiosity and humor, one emoji at the end, no hashtags.
+- "title": a catchy YouTube title of 4-7 words (20-45 characters), curiosity and humor, one emoji at the end, no \
+hashtags.
 - "description": two short sentences about the moment plus one question that invites parents to comment.
 - "tags": 8-12 search tags (lowercase).
 - "comment": the channel's own first comment under the Short: one short, warm question that makes parents answer \
@@ -155,11 +165,53 @@ def validate_episode(ep):
             raise ValueError(f"scene {k + 1}: {words} words is too long for 5 seconds")
 
 
-def pick_series(history):
+def channel_numbers(history):
+    """The channel's Shorts older than a day with their views, matched to the series of each episode."""
+    try:
+        data = json.loads(get(STATS_URL) or "{}")
+    except Exception as e:  # noqa: BLE001
+        log(f"stats: {str(e)[:200]}")
+        return []
+    by_title = {h["title"]: h for h in history}
+    cut = now() - datetime.timedelta(days=1)
+    rows = []
+    for v in data.get("shorts", []):
+        try:
+            published = datetime.datetime.fromisoformat(v["published"].replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        if published > cut:
+            continue
+        h = by_title.get(v.get("title"), {})
+        rows.append({"title": v.get("title"), "views": v.get("views", 0), "likes": v.get("likes", 0),
+                     "comments": v.get("comments", 0), "series": h.get("series"), "idea": h.get("idea", "")})
+    return rows
+
+
+def lessons(rows):
+    if len(rows) < 3:
+        return "Not enough data yet: the channel is new."
+    rows = sorted(rows, key=lambda r: r["views"], reverse=True)
+    fmt = lambda r: f"\"{r['title']}\" ({r['views']} views, {r['likes']} likes; {r['idea']})"  # noqa: E731
+    return ("Best Shorts so far: " + "; ".join(fmt(r) for r in rows[:3]) + ". Weakest: " +
+            "; ".join(fmt(r) for r in rows[-2:]) + ". Lean into what the best ones share (situation, hook, "
+            "characters, energy) and avoid what the weakest share.")
+
+
+def pick_series(history, rows=()):
     forced = os.environ.get("LULU_SERIES", "").strip()
     if forced:
         for s in SERIES:
             if forced in (s["key"], s["name"]):
+                return s
+    scored = {}
+    for r in rows:
+        if r.get("series"):
+            scored.setdefault(r["series"], []).append(r["views"])
+    if len(rows) >= 8 and scored and random.random() < 0.4:      # lean into the series viewers like most
+        best = max(scored, key=lambda k: sum(scored[k]) / len(scored[k]))
+        for s in SERIES:
+            if s["key"] == best and (not history or history[-1].get("series") != best):
                 return s
     counts = {s["key"]: sum(1 for h in history if h.get("series") == s["key"]) for s in SERIES}
     last = history[-1]["series"] if history else None
@@ -271,16 +323,19 @@ def scene_video(i, src_kind, src, dur, dst):
 
 
 def start_episode(history):
-    series = pick_series(history)
+    rows = channel_numbers(history)
+    series = pick_series(history, rows)
     number = sum(1 for h in history if h.get("series") == series["key"]) + 1
     earlier = "; ".join(f"{h['title']} ({h.get('idea', '')})" for h in history[-40:]) or "none yet"
     timely, facts = context.build()
     prompt = (WRITER.replace("SERIES_NAME", series["name"]).replace("SERIES_ABOUT", series["about"])
-              .replace("EPISODE_NO", str(number)).replace("EARLIER", earlier).replace("TIMELY", timely))
+              .replace("EPISODE_NO", str(number)).replace("EARLIER", earlier).replace("TIMELY", timely)
+              .replace("LESSONS", lessons(rows)))
     ep = gemini_json(prompt, 0.95, validate_episode, tag="episode")
     jobs = episode_jobs(ep, random.randint(1, 10**6))
     pending = {"kind": "episode", "id": uuid.uuid4().hex[:12], "attempt": 1, "series": series["key"],
                "series_name": series["name"], "episode": number, "ep": ep, "jobs": jobs,
+               "timely_soon": [(d, w) for d, w in facts.get("soon", []) if d <= str(now().date() + datetime.timedelta(days=4))],
                "pushed_at": now().isoformat()}
     store("pending.json", pending)
     report(step="started", title=ep["title"], series=series["name"], episode=number, idea=ep.get("idea", ""),
@@ -373,8 +428,8 @@ def finish_episode(pending, raw, done, history):
     length = float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", final]))
     digest = hashlib.sha256(open(final, "rb").read()).hexdigest()
     tags = [str(t).strip().lstrip("#") for t in ep.get("tags", []) if str(t).strip()][:15]
-    desc = (ep.get("description", "").strip() + f"\n\n{series_name} • Episode {number}\n\n"
-            "#shorts #funny #toddler #animation #family #momlife #cartoon")
+    desc = (ep.get("description", "").strip() + f"\n\n{series_name} • Episode {number}\n\n" +
+            " ".join(hashtags(pending["series"], pending.get("timely_soon", []))))
     meta = {"title": ep["title"].strip(), "description": desc, "tags": tags, "sha256": digest,
             "made_at": now().isoformat(), "series": pending["series"], "series_name": series_name, "episode": number,
             "seconds": round(length, 1), "idea": ep.get("idea", ""), "comment": str(ep.get("comment", "")).strip()}
@@ -385,6 +440,26 @@ def finish_episode(pending, raw, done, history):
     report(step="made", title=meta["title"], seconds=meta["seconds"], scenes=used, voices=voice_used,
            kaggle_secs=done.get("secs"))
     return None
+
+
+# 2026-12 research (Virlo 7-day TikTok/IG data, vidIQ, YouTube rules): 3-5 hashtags, #shorts first; YouTube shows
+# three of them above the title
+SERIES_TAGS = {"mischief": "#toddlerlife", "vs_max": "#siblings", "dad_alone": "#dadlife", "biscuit": "#dogmomlife",
+               "grandma": "#grandma", "robot": "#aicomedy", "first_time": "#toddlerlife"}
+SEASON_TAGS = [("christmas", "#christmas"), ("boxing", "#christmasbreak"), ("new year", "#newyear"),
+               ("halloween", "#halloween"), ("valentine", "#valentinesday"), ("easter", "#easter"),
+               ("thanksgiving", "#thanksgiving"), ("mother", "#mothersday"), ("father", "#fathersday")]
+
+
+def hashtags(series_key, soon):
+    tags = ["#shorts", "#funnytoddler", SERIES_TAGS.get(series_key, "#toddlerlife")]
+    for _, what in soon[:2]:
+        hit = next((t for k, t in SEASON_TAGS if k in what.lower()), None)
+        if hit:
+            tags.append(hit)
+            break
+    tags.append("#parentinghumor")
+    return list(dict.fromkeys(tags))[:5]
 
 
 def made_today(history):

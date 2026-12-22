@@ -2,6 +2,7 @@
 today's date and season, public holidays and family occasions in the next two weeks, and today's trending searches.
 Everything is free and keyless; a source that does not answer is simply left out."""
 import datetime
+import html
 import re
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -11,6 +12,8 @@ COUNTRIES = {"US": "the US", "GB": "the UK", "CA": "Canada", "AU": "Australia"}
 OCCASIONS = {(2, 14): "Valentine's Day", (3, 17): "St. Patrick's Day", (4, 1): "April Fools' Day",
              (10, 31): "Halloween", (12, 24): "Christmas Eve", (12, 31): "New Year's Eve"}
 TRENDS_RSS = "https://trends.google.com/trending/rss?geo={}"
+FUN_DAYS_RSS = "https://www.daysoftheyear.com/feed/"      # today's fun days ("National Cookie Exchange Day")
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
 
 def season(today):
@@ -42,7 +45,7 @@ def trending(limit=12):
     out = {}
     for code, name in COUNTRIES.items():
         try:
-            req = urllib.request.Request(TRENDS_RSS.format(code), headers={"User-Agent": "Mozilla/5.0"})
+            req = urllib.request.Request(TRENDS_RSS.format(code), headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=30) as r:
                 root = ET.fromstring(r.read())
             titles = [i.findtext("title") for i in root.iter("item")]
@@ -50,6 +53,17 @@ def trending(limit=12):
         except Exception:  # noqa: BLE001
             continue
     return out
+
+
+def fun_days():
+    try:
+        req = urllib.request.Request(FUN_DAYS_RSS, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            root = ET.fromstring(r.read())
+        names = [html.unescape(i.findtext("title") or "") for i in root.iter("item")]
+        return [re.sub(r"^Today is\s+", "", n).strip() for n in names if n.strip()][:8]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def build(today=None):
@@ -61,10 +75,13 @@ def build(today=None):
         lines.append("Coming up: " + "; ".join(
             f"{what} on {d:%a %d %b} ({days_word((d - today).days)}; {', '.join(where)})"
             for d, what, where in soon))
+    fun = fun_days()
+    if fun:
+        lines.append("Today's fun days: " + ", ".join(fun))
     trends = trending()
     for name, titles in trends.items():
         lines.append(f"Trending searches today in {name}: " + ", ".join(titles))
-    return "\n".join(lines), {"soon": [(str(d), w) for d, w, _ in soon], "trends": trends}
+    return "\n".join(lines), {"soon": [(str(d), w) for d, w, _ in soon], "fun": fun, "trends": trends}
 
 
 def days_word(n):
