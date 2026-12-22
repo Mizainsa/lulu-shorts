@@ -225,15 +225,23 @@ def writers_room(base):
     return clean_words(ep), notes
 
 
+NAMES = {"LULU": "Lulu", "MAX": "Max", "MOM": "Mom", "DAD": "Dad", "GRANDMA": "Grandma", "BISCUIT": "Biscuit",
+         "BEEP": "Beep"}
+
+
+def named(text):
+    return re.sub(r"[{}]", "", re.sub(TOKENS, lambda m: NAMES.get(m.group(1), m.group(1).title()), str(text)))
+
+
 def clean_words(ep):
     """Anything spoken or shown as text uses plain names, never the picture tokens ({MAX} -> Max)."""
     for k in ("title", "description", "comment", "idea"):
         if isinstance(ep.get(k), str):
-            ep[k] = expand(ep[k], short=True)
-    ep["tags"] = [expand(str(t), short=True).lower() for t in ep.get("tags", [])]
+            ep[k] = named(ep[k])
+    ep["tags"] = [named(t).lower() for t in ep.get("tags", [])]
     for sc in ep["scenes"]:
         for ln in sc["lines"]:
-            ln["text"] = re.sub(r"[{}]", "", expand(str(ln["text"]), short=True))
+            ln["text"] = named(ln["text"])
     return ep
 
 
