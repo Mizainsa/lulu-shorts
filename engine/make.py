@@ -452,7 +452,7 @@ def start_episode(history, dry=False):
 
 
 def finish_episode(pending, raw, done, history):
-    ep, series_name, number = pending["ep"], pending["series_name"], pending["episode"]
+    ep, series_name, number = clean_words(pending["ep"]), pending["series_name"], pending["episode"]
     os.makedirs(WORK, exist_ok=True)
     stills = [os.path.join(raw, f"s{i:02d}.png") for i in range(len(ep["scenes"]))]
     if not all(os.path.exists(p) for p in stills):
