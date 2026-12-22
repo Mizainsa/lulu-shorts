@@ -73,12 +73,14 @@ def extract_json(text):
         return json.loads(text[start:text.rfind("}" if text[start] == "{" else "]") + 1])
 
 
-def gemini_json(prompt, temperature=0.9, validate=None, tag="text"):
+def gemini_json(prompt, temperature=0.9, validate=None, tag="text", images=()):
+    """JSON from the best free Gemini model; images = JPEG bytes shown to the model with the prompt."""
     errors = []
+    parts = [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}} for b in images]
     for model in ranked():
         for attempt in range(2):
             try:
-                body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                body = {"contents": [{"role": "user", "parts": parts + [{"text": prompt}]}],
                         "generationConfig": {"temperature": temperature, "maxOutputTokens": 16000,
                                              "responseMimeType": "application/json"}}
                 r = requests.post(f"{GEMINI}/models/{model}:generateContent", json=body,

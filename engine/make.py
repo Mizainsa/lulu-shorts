@@ -14,7 +14,7 @@ lost while Kaggle is busy: the episode waits in pending.json until its pictures 
 Files: LULU_STATE (state branch: history.json, pending.json), LULU_OUT (out branch: short.mp4, meta.json,
 sheet.jpg), ART_OUT (art mode).
 """
-import datetime, hashlib, json, os, random, re, shutil, subprocess, sys, time, urllib.error, urllib.request, uuid, wave
+import datetime, hashlib, io, json, os, random, re, shutil, subprocess, sys, time, urllib.error, urllib.request, uuid, wave
 
 import numpy as np
 from PIL import Image
@@ -451,6 +451,77 @@ def start_episode(history, dry=False):
            timely=facts, room=room)
 
 
+REVIEWER = """You are the picture reviewer of a 3D Pixar-style animated family comedy channel. The image shows \
+SCENE_COUNT animated shots, one per row, each as 4 frames from start (left) to end (right). What each shot should \
+show:
+SCENES
+
+For each row, decide whether the shot is good enough to publish. Reject a shot ONLY for clear, visible defects: \
+melting or distorted faces, extra or missing limbs, fingers or eyes, a character turning into another one or \
+changing look between frames, bodies merging with objects or each other, flickering garbage, frozen noise, text or \
+watermarks, or anything creepy. Small imperfections and simple motion are fine.
+
+Return ONLY this JSON: {"shots": [{"row": 1, "ok": true, "problem": ""}]}"""
+
+
+def review_clips(ep, raw):
+    """The picture reviewer: a vision agent that sends broken animated shots back to their still picture."""
+    rows, names = [], []
+    for i in range(len(ep["scenes"])):
+        src = next((os.path.join(raw, f"{p}_{i:02d}.mp4") for p in ("up", "clip")
+                    if os.path.exists(os.path.join(raw, f"{p}_{i:02d}.mp4"))), None)
+        if not src:
+            continue
+        try:
+            length = float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src]))
+            frames = []
+            for f in (0.08, 0.36, 0.64, 0.92):
+                jpg = os.path.join(WORK, f"rev_{i:02d}_{int(f * 100)}.jpg")
+                sh(["ffmpeg", "-y", "-v", "error", "-ss", f"{length * f:.2f}", "-i", src, "-frames:v", "1",
+                    "-vf", "scale=240:-2", jpg])
+                frames.append(Image.open(jpg).convert("RGB").resize((240, 426)))
+            row = Image.new("RGB", (4 * 240, 426), "white")
+            for k, fr in enumerate(frames):
+                row.paste(fr, (k * 240, 0))
+            rows.append(row)
+            names.append(i)
+        except Exception as e:  # noqa: BLE001
+            log(f"reviewer: scene {i}: {str(e)[:160]}")
+    if not rows:
+        return set(), {}
+    sheet = Image.new("RGB", (960, 426 * len(rows)), "white")
+    for k, row in enumerate(rows):
+        sheet.paste(row, (0, k * 426))
+    buf = io.BytesIO()
+    sheet.save(buf, "JPEG", quality=85)
+    wanted = "\n".join(f"Row {k + 1}: {named(ep['scenes'][i]['image'])[:300]} | motion: "
+                       f"{named(ep['scenes'][i]['motion'])[:160]}" for k, i in enumerate(names))
+
+    def check(d):
+        if not isinstance(d, dict) or not isinstance(d.get("shots"), list):
+            raise ValueError("no shots")
+    try:
+        verdict = gemini_json(REVIEWER.replace("SCENE_COUNT", str(len(rows))).replace("SCENES", wanted), 0.2, check,
+                              tag="picture reviewer", images=[buf.getvalue()])
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        log(f"reviewer skipped: {str(e)[:200]}")
+        return set(), {"reviewer": "skipped"}
+    bad, notes = set(), {}
+    for shot in verdict["shots"]:
+        try:
+            k = int(shot.get("row")) - 1
+        except (TypeError, ValueError):
+            continue
+        if 0 <= k < len(names) and shot.get("ok") is False:
+            bad.add(names[k])
+            notes[names[k]] = str(shot.get("problem", ""))[:200]
+    if len(names) - len(bad) < 3:     # the reviewer never takes away almost all of the motion
+        keep = sorted(bad)[:max(0, 3 - (len(names) - len(bad)))]
+        bad -= set(keep)
+    log(f"reviewer: sent back to stills {sorted(bad)}: {notes}")
+    return bad, notes
+
+
 def finish_episode(pending, raw, done, history):
     ep, series_name, number = clean_words(pending["ep"]), pending["series_name"], pending["episode"]
     os.makedirs(WORK, exist_ok=True)
@@ -471,6 +542,7 @@ def finish_episode(pending, raw, done, history):
             v, style = VOICES[ln["who"]]
             voice_used[ln["who"]] = say(ln["text"].strip(), v, style, os.path.join(WORK, f"line_{i:02d}_{k}.wav"),
                                         VOICE_FALLBACK.get(v))
+    rejected, review_notes = review_clips(ep, raw)
     font_dir = os.path.join(WORK, "fonts")         # Luckiest Guy (Apache-2.0, Google Fonts), kept in engine/
     os.makedirs(font_dir, exist_ok=True)
     shutil.copy(os.path.join(HERE, "LuckiestGuy-Regular.ttf"), font_dir)
@@ -499,6 +571,8 @@ def finish_episode(pending, raw, done, history):
                 c0 = c1
         src = next((os.path.join(raw, f"{p}_{i:02d}.mp4") for p in ("up", "clip")
                     if os.path.exists(os.path.join(raw, f"{p}_{i:02d}.mp4"))), None)
+        if i in rejected:
+            src = None
         dst = os.path.join(WORK, f"scene_{i:02d}.mp4")
         scene_video(i, "clip" if src else "still", src or stills[i], dur, dst)
         used[i] = "motion" if src else "still"
@@ -547,7 +621,7 @@ def finish_episode(pending, raw, done, history):
     store("history.json", history)
     store("pending.json", None)
     report(step="made", title=meta["title"], seconds=meta["seconds"], scenes=used, voices=voice_used,
-           kaggle_secs=done.get("secs"))
+           kaggle_secs=done.get("secs"), review=review_notes)
     return None
 
 
