@@ -1,4 +1,4 @@
-# Body of the Lulu job on Kaggle (free T4 x2). engine/make.py puts JOBS, BUDGET and WORKER (the text of
+# Body of the Lulu job on Kaggle (free T4 x2). The GPU helper (tools/lulu_gpu.py in Mizainsa/yt-auto) puts JOBS, BUDGET and WORKER (the text of
 # engine/kernel_worker.py) in front of it. Every step runs in a fresh Python process (see kernel_worker.py):
 # the pictures on both cards at once, then the motion model's text encoder, then one process per clip.
 # Writes to /kaggle/working: <name>.png per picture, up_NN.mp4 per moving scene, done.json.

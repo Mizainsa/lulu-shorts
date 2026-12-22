@@ -5,15 +5,16 @@ channel's own free Gemini key (writing and voices) and the owner's Kaggle GPU (p
     python engine/make.py start   start an episode now (for the first days or a manual extra one)
     python engine/make.py art     channel art (profile pictures and one-line banners), to choose by eye
 
-An episode: Gemini writes it (6 scenes, one of six series, never repeating earlier episodes) -> one Kaggle job draws
-every still with Z-Image-Turbo and moves it with Wan2.2-I2V (engine/kernel_*.py) -> when the job is done (minutes
-or, when Kaggle is busy, hours later) Gemini TTS speaks the lines and ffmpeg builds the Short: each clip slowed to
-its lines, 32 fps, voices, big word captions. Nothing is lost while Kaggle waits: the episode stays in pending.json
-on the state branch and is finished by the first hourly run after the job ends.
+An episode: Gemini writes it (6 scenes, one of six series, never repeating earlier episodes) and leaves the GPU job
+in pending.json on the public state branch -> the owner's GPU helper (Mizainsa/yt-auto, tools/lulu_gpu.py, hourly)
+runs it on Kaggle with engine/kernel_*.py: Z-Image-Turbo draws every still, Wan2.2-I2V moves it -> the helper puts
+the pictures and clips on its public branch lulu-gpu -> the next hourly run here downloads them, Gemini TTS speaks
+the lines and ffmpeg builds the Short: each clip slowed to its lines, 32 fps, voices, big word captions. Nothing is
+lost while Kaggle is busy: the episode waits in pending.json until its pictures and clips are there.
 Files: LULU_STATE (state branch: history.json, pending.json), LULU_OUT (out branch: short.mp4, meta.json,
 sheet.jpg), ART_OUT (art mode).
 """
-import datetime, hashlib, json, os, random, re, shutil, subprocess, sys, tempfile, time, wave
+import datetime, hashlib, json, os, random, re, shutil, subprocess, sys, time, urllib.error, urllib.request, uuid, wave
 
 import numpy as np
 from PIL import Image
@@ -27,18 +28,14 @@ STATE = os.environ.get("LULU_STATE", "lulu_state")
 OUT = os.environ.get("LULU_OUT", "lulu_out")
 ART_OUT = os.environ.get("ART_OUT", "art_out")
 WORK = os.path.join(OUT, "work")
-USER = "wondervault"           # the owner's Kaggle account (GPU only; owner's choice 2026-12-22: Kaggle allows one
-                               # account per person, so the channel's own Kaggle account cannot get a GPU)
-KERNEL = f"{USER}/lulu-motion"
-ART_KERNEL = f"{USER}/lulu-art"
-BUDGET = 4.0 * 3600            # Kaggle time for the clips of one episode
+GPU_RAW = "https://raw.githubusercontent.com/Mizainsa/yt-auto/lulu-gpu/"   # the owner's GPU helper hands results here
 IMG_W, IMG_H = 720, 1248       # the 480x832 shape of the motion model, drawn larger
 FPS = 32
 FONT_NAME = "Luckiest Guy"
 SCENES = 6
 DAILY = int(os.environ.get("LULU_DAILY", "1"))        # episodes a day (free Kaggle GPU: 30 hours a week)
 START_HOUR = int(os.environ.get("LULU_START_HOUR", "15"))   # UTC hour the day's episode starts (18:00 Riyadh)
-GIVE_UP_HOURS = 30             # a Kaggle job queued longer than this is pushed again
+GIVE_UP_HOURS = 40             # an episode whose GPU work has not come back by then is dropped
 SHORT_NAMES = {"LULU": "the little toddler girl", "MAX": "the boy", "MOM": "the mother", "DAD": "the father",
                "GRANDMA": "the grandmother", "BISCUIT": "the puppy"}
 
@@ -161,44 +158,33 @@ def expand(text, short=False):
 
 
 
-# ------------------------------------------------------------------ Kaggle
-def kaggle(*args, timeout=600):
-    r = subprocess.run(["kaggle", *args], capture_output=True, text=True, timeout=timeout)
-    return r.returncode, (r.stdout + r.stderr).strip()
+# ------------------------------------------------------------------ the GPU helper's results
+def get(url, binary=False):
+    try:
+        with urllib.request.urlopen(url + ("&" if "?" in url else "?") + f"t={int(time.time())}", timeout=300) as r:
+            data = r.read()
+            return data if binary else data.decode("utf-8")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
 
 
-def push(kernel, jobs):
-    body = open(os.path.join(HERE, "kernel_main.py"), encoding="utf-8").read()
-    worker = open(os.path.join(HERE, "kernel_worker.py"), encoding="utf-8").read()
-    with tempfile.TemporaryDirectory() as d:
-        open(os.path.join(d, "job.py"), "w", encoding="utf-8").write(
-            f"JOBS = {json.dumps(jobs)}\nBUDGET = {BUDGET}\nWORKER = {json.dumps(worker)}\n" + body)
-        json.dump({"id": kernel, "title": kernel.split("/")[1], "code_file": "job.py", "language": "python",
-                   "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True,
-                   "machine_shape": "NvidiaTeslaT4", "dataset_sources": [], "competition_sources": [],
-                   "kernel_sources": [], "model_sources": []}, open(os.path.join(d, "kernel-metadata.json"), "w"))
-        code, out = kaggle("kernels", "push", "-p", d, "--accelerator", "NvidiaTeslaT4")
-    log(f"kaggle push {kernel}: {code} {out[-300:]}")
-    if code != 0 or "error" in out.lower():
-        raise RuntimeError(f"Kaggle push failed: {out[-400:]}")
-
-
-def status(kernel):
-    code, out = kaggle("kernels", "status", kernel, timeout=120)
-    s = out.lower()
-    for word in ("complete", "error", "cancel", "running", "queued"):
-        if word in s:
-            return word, out[-200:]
-    return "unknown", out[-200:]
-
-
-def fetch(kernel, dst):
+def gpu_result(pending, dst):
+    """(state, manifest): "done" once the helper has handed back this job's files (downloaded into dst), else
+    "pushed"/"waiting"."""
+    raw = get(GPU_RAW + "manifest.json")
+    man = json.loads(raw) if raw else {}
+    if man.get("key") != f"{pending['id']}#{pending.get('attempt', 1)}":
+        return "waiting", man
+    if man.get("status") != "done":
+        return man.get("status", "waiting"), man
     os.makedirs(dst, exist_ok=True)
-    code, out = kaggle("kernels", "output", kernel, "-p", dst, timeout=1500)
-    if code != 0:
-        log(f"kaggle output: {out[-300:]}")
-    done = os.path.join(dst, "done.json")
-    return json.load(open(done)) if os.path.exists(done) else {}
+    for name in man.get("files", []):
+        data = get(GPU_RAW + name, binary=True)
+        if data:
+            open(os.path.join(dst, name), "wb").write(data)
+    return "done", man
 
 
 def episode_jobs(ep, seed):
@@ -277,9 +263,9 @@ def start_episode(history):
               .replace("EPISODE_NO", str(number)).replace("EARLIER", earlier))
     ep = gemini_json(prompt, 0.95, validate_episode, tag="episode")
     jobs = episode_jobs(ep, random.randint(1, 10**6))
-    push(KERNEL, jobs)
-    pending = {"series": series["key"], "series_name": series["name"], "episode": number, "ep": ep,
-               "jobs": [{k: v for k, v in j.items()} for j in jobs], "pushed_at": now().isoformat(), "tries": 1}
+    pending = {"kind": "episode", "id": uuid.uuid4().hex[:12], "attempt": 1, "series": series["key"],
+               "series_name": series["name"], "episode": number, "ep": ep, "jobs": jobs,
+               "pushed_at": now().isoformat()}
     store("pending.json", pending)
     report(step="started", title=ep["title"], series=series["name"], episode=number, idea=ep.get("idea", ""))
 
@@ -393,30 +379,34 @@ def tick(force=False):
     history = load("history.json", [])
     pending = load("pending.json", None)
     if pending:
-        st, raw_status = status(KERNEL)
         age = (now() - datetime.datetime.fromisoformat(pending["pushed_at"])).total_seconds() / 3600
-        if st in ("running", "queued"):
-            if age < GIVE_UP_HOURS:
-                report(step="waiting", kaggle=st, hours=round(age, 1), title=pending["ep"]["title"])
-                return
-            st = "stuck"
-        problem = None
-        if st == "complete":
-            raw = os.path.join(WORK, "raw")
-            done = fetch(KERNEL, raw)
-            problem = finish_episode(pending, raw, done, history)
-            if problem is None:
-                return
-        else:
-            problem = f"kaggle {st}: {raw_status}"
-        if pending.get("tries", 1) < 2:          # once more with the same episode
-            push(KERNEL, pending["jobs"])
-            pending.update(tries=pending.get("tries", 1) + 1, pushed_at=now().isoformat(), last_problem=problem)
+        raw = os.path.join(WORK, "raw")
+        st, man = gpu_result(pending, raw)
+        title = pending.get("ep", {}).get("title", pending.get("kind"))
+        if st != "done":
+            if age > GIVE_UP_HOURS:
+                store("pending.json", None)
+                report(step="dropped", problem=f"no GPU result after {age:.0f} h", title=title)
+            else:
+                report(step="waiting for the GPU", gpu=st, hours=round(age, 1), title=title)
+            return
+        if pending.get("kind") == "art":
+            os.makedirs(ART_OUT, exist_ok=True)
+            for name in os.listdir(raw):
+                shutil.copy(os.path.join(raw, name), ART_OUT)
+            store("pending.json", None)
+            report(step="art ready", files=sorted(os.listdir(ART_OUT)))
+            return
+        problem = finish_episode(pending, raw, {"secs": man.get("secs"), "failed": man.get("failed")}, history)
+        if problem is None:
+            return
+        if pending.get("attempt", 1) < 2:          # once more with the same episode
+            pending.update(attempt=pending.get("attempt", 1) + 1, pushed_at=now().isoformat(), last_problem=problem)
             store("pending.json", pending)
-            report(step="pushed again", problem=problem, title=pending["ep"]["title"])
+            report(step="asked the GPU again", problem=problem, title=title)
         else:
             store("pending.json", None)
-            report(step="dropped", problem=problem, title=pending["ep"]["title"])
+            report(step="dropped", problem=problem, title=title)
         return
     if force or (made_today(history) < DAILY and now().hour >= START_HOUR):
         start_episode(history)
@@ -425,7 +415,8 @@ def tick(force=False):
 
 
 def art():
-    """Profile pictures (1024x1024) and one-line banners (2048x560) from Z-Image on the channel's Kaggle."""
+    """Queue profile pictures (1024x1024) and one-line banners (2048x560) from Z-Image for the GPU helper; the hourly
+    tick downloads them into ART_OUT, which the workflow keeps as an artifact."""
     profile = (STYLE.replace("vertical frame, ", "square frame, ") + "close-up portrait of " + LOOKS["LULU"] +
                ", big mischievous happy smile, holding a small paintbrush, a tiny dot of pink paint on her nose, her "
                "face centered and filling the middle of the frame, plain soft pastel mint background with a gentle "
@@ -438,16 +429,12 @@ def art():
             "paint splashes behind them")
     jobs = [{"name": f"profile_{k}", "w": 1024, "h": 1024, "seed": 901 + k, "image": profile} for k in range(4)]
     jobs += [{"name": f"wide_{k}", "w": 2048, "h": 560, "seed": 701 + k, "image": wide} for k in range(6)]
-    push(ART_KERNEL, jobs)
-    t0 = time.time()
-    st = "unknown"
-    while time.time() - t0 < 2.5 * 3600:
-        time.sleep(60)
-        st, _ = status(ART_KERNEL)
-        if st in ("complete", "error", "cancel"):
-            break
-    done = fetch(ART_KERNEL, ART_OUT)
-    log(f"art: kaggle {st} after {time.time() - t0:.0f}s: {json.dumps(done)[:800]}")
+    if load("pending.json", None):
+        report(step="art waits: an episode is in progress")
+        return
+    store("pending.json", {"kind": "art", "id": uuid.uuid4().hex[:12], "attempt": 1, "jobs": jobs,
+                           "pushed_at": now().isoformat()})
+    report(step="art queued for the GPU")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-# Lulu's Little Mischief (@LuluLittleMischief): the whole channel engine (engine/make.py). Secrets: GEMINI_API_KEY
-# (the channel's own free key) and KAGGLE_API_TOKEN (the owner's Kaggle GPU). Every hour: finish the episode the
-# channel's Kaggle job has made, or start the day's episode. Finished Shorts go to the out branch, where the
+# Lulu's Little Mischief (@LuluLittleMischief): the whole channel engine (engine/make.py). Secret: GEMINI_API_KEY (the
+# channel's own free key). Every hour: finish the episode whose pictures and clips the owner's GPU helper has handed
+# back (Mizainsa/yt-auto branch lulu-gpu), or start the day's episode. Finished Shorts go to the out branch, where the
 # channel's uploader (Google Apps Script on the channel's account, engine/uploader.gs) publishes them.
 name: lulu
 
@@ -37,7 +37,7 @@ jobs:
       - name: Install
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          pip install -q kaggle==2.2.5 six==1.17.0 requests==2.34.2 numpy pillow
+          pip install -q requests==2.34.2 numpy pillow
       - name: State (history and the episode in progress)
         run: |
           mkdir -p "$RUNNER_TEMP/state" "$RUNNER_TEMP/prev-state"
@@ -51,7 +51,6 @@ jobs:
       - name: Engine
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           LULU_SERIES: ${{ inputs.series }}
           LULU_STATE: ${{ runner.temp }}/state
           LULU_OUT: ${{ runner.temp }}/out
@@ -91,8 +90,9 @@ jobs:
         if: always()
         run: cat "$RUNNER_TEMP/out/report.json" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && inputs.mode == 'art' }}
+        if: always()
         with:
-          name: lulu-art
+          name: lulu-art-${{ github.run_id }}
           path: ${{ runner.temp }}/art
-          retention-days: 2
+          retention-days: 3
+          if-no-files-found: ignore
