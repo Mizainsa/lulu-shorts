@@ -176,7 +176,8 @@ Check it and fix what is weak, keeping the same story and the same JSON shape:
 - Scene 1 must hook in the first second (the funniest or most surprising moment, already happening).
 - Every line must sound like real people talking; Lulu speaks 1-4 toddler words; each scene has 1-2 lines and at \
 most 14 words in total; the narrator speaks at most twice.
-- The last scene must land a clear twist or punchline that makes parents replay, laugh and comment.
+- The last scene must land a clear twist or punchline that makes parents replay, laugh and comment; when it fits, \
+end on a picture that flows naturally back into scene 1, so the Short loops.
 - Every "image" must use the character tokens exactly as given ({LULU}, {MAX}, {MOM}, {DAD}, {GRANDMA}, {BISCUIT}, \
 {BEEP}), keep one home location style in every scene, show at most 3 characters, and contain no text, signs or \
 writing; every "motion" stays small and natural for 5 seconds.
