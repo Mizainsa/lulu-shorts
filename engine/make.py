@@ -690,7 +690,8 @@ def tick(force=False):
 
 
 def art():
-    """Queue profile pictures (1024x1024) and one-line banners (2048x560) from Z-Image for the GPU helper; the hourly
+    """Queue profile pictures (1024x1024), safe-area banners (2048x560) and full desktop bands (2560x432, content in
+    the middle) from Z-Image for the GPU helper; the hourly
     tick downloads them into ART_OUT, which the workflow keeps as an artifact."""
     profile = (STYLE.replace("vertical frame, ", "square frame, ") + "close-up portrait of " + LOOKS["LULU"] +
                ", big mischievous happy smile, holding a small paintbrush, a tiny dot of pink paint on her nose, her "
@@ -702,8 +703,16 @@ def art():
             "cheeky grin, her whole head with the bows inside the frame. On the right, " + LOOKS["BISCUIT"] + ", head "
             "and shoulders, smiling, his whole head inside the frame. Soft pastel sky-blue wall with a few colorful "
             "paint splashes behind them")
+    band = (STYLE.replace("vertical frame, ", "ultra-wide panoramic frame, ") + "a YouTube channel banner, very "
+            "wide and short. ALL the content sits in the middle 60 percent of the width: big bold rounded glossy 3D "
+            "cartoon title letters on one line that read \"Lulu's Little Mischief\", with " + LOOKS["LULU"] +
+            ", waist-up, giggling and waving a paintbrush on the left of the title, and " + LOOKS["BEEP"] + " plus " +
+            LOOKS["BISCUIT"] + " peeking in on the right of the title, all heads fully inside the frame. Both outer "
+            "fifths of the picture are only the soft pastel sky-blue playroom wall with a few small colorful paint "
+            "splashes and confetti, no characters there")
     jobs = [{"name": f"profile_{k}", "w": 1024, "h": 1024, "seed": 901 + k, "image": profile} for k in range(4)]
-    jobs += [{"name": f"wide_{k}", "w": 2048, "h": 560, "seed": 701 + k, "image": wide} for k in range(6)]
+    jobs += [{"name": f"wide_{k}", "w": 2048, "h": 560, "seed": 701 + k, "image": wide} for k in range(4)]
+    jobs += [{"name": f"band_{k}", "w": 2560, "h": 432, "seed": 801 + k, "image": band} for k in range(4)]
     if load("pending.json", None):
         report(step="art waits: an episode is in progress")
         return
