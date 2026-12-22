@@ -107,6 +107,8 @@ of its series (decorations, presents, cookies for Santa, holiday dinner, countdo
 today's trending topics, only if it is family-safe and fits a toddler's home naturally (a gadget, the weather, a \
 popular game or dance, AI and robots). Never news tragedies, crime, politics, real people, sports results or brands.
 
+THE_PITCH
+
 How a Short is built:
 - Exactly 6 scenes. Each scene becomes ONE 5-second animated shot made from a single still picture, so each scene \
 shows ONE simple, clear moment with small, natural movement that fits in 5 seconds (pouring, giggling, a slow head \
@@ -140,6 +142,87 @@ Return ONLY this JSON:
 {"title": "...", "description": "...", "tags": ["..."], "comment": "...",
  "idea": "<one sentence: the situation and the twist>",
  "scenes": [{"image": "...", "motion": "...", "lines": [{"who": "mom", "text": "..."}]}]}"""
+
+
+# ------------------------------------------------------------------ the writers' room (four agents)
+ROOM_BRIEF = WRITER.split("How a Short is built:")[0].replace("You write ONE episode", "You work on ONE episode")
+
+PITCHER = ROOM_BRIEF.replace("THE_PITCH", "") + """Your job: pitch 5 DIFFERENT episode ideas for this series. Each must \
+work as six simple 5-second shots, open on a funny or surprising moment, escalate, and end on a twist parents want to \
+replay and share. Make them clearly different from each other and from the earlier episodes.
+
+Return ONLY this JSON:
+{"pitches": [{"idea": "<the situation in one sentence>", "hook": "<the opening shot>",
+              "twist": "<the ending>", "why_parents_laugh": "<the relatable truth behind it>"}]}"""
+
+SHOWRUNNER = ROOM_BRIEF.replace("THE_PITCH", "") + """You are the showrunner. Here are the pitches for this \
+episode:
+PITCHES
+
+Pick the ONE that will do best as a YouTube Short for parents: the strongest first-second hook, the most \
+relatable truth, a real twist, clearly new compared with the earlier episodes, easy to show in six simple shots \
+with at most 3 characters each, and family-safe. Then give the writer 3 short, concrete notes to make it funnier.
+
+Return ONLY this JSON: {"pick": <number of the pitch, 1-5>, "notes": ["...", "...", "..."]}"""
+
+DOCTOR = """You are the script doctor of the YouTube Shorts channel "Lulu's Little Mischief" (3D animated family \
+comedy about Lulu, a 3-year-old, for parents in the US, UK, Canada and Australia). Here is the writer's episode as \
+JSON:
+EPISODE
+
+Check it and fix what is weak, keeping the same story and the same JSON shape:
+- Scene 1 must hook in the first second (the funniest or most surprising moment, already happening).
+- Every line must sound like real people talking; Lulu speaks 1-4 toddler words; each scene has 1-2 lines and at \
+most 14 words in total; the narrator speaks at most twice.
+- The last scene must land a clear twist or punchline that makes parents replay, laugh and comment.
+- Every "image" must use the character tokens exactly as given ({LULU}, {MAX}, {MOM}, {DAD}, {GRANDMA}, {BISCUIT}, \
+{BEEP}), keep one home location style in every scene, show at most 3 characters, and contain no text, signs or \
+writing; every "motion" stays small and natural for 5 seconds.
+- Nothing unsafe for a child, no brands, no real people, nothing scary or mean.
+- Title of 4-7 words with one emoji; description of two short sentences plus a question; 8-12 lowercase tags; one \
+warm first comment question.
+
+Return ONLY the full, corrected episode JSON (same keys: title, description, tags, comment, idea, scenes)."""
+
+
+def _need_pitches(d):
+    if not isinstance(d, dict) or len(d.get("pitches") or []) < 3:
+        raise ValueError("too few pitches")
+
+
+def _need_pick(n):
+    def check(d):
+        if not isinstance(d, dict) or not str(d.get("pick", "")).isdigit() or not 1 <= int(d["pick"]) <= n:
+            raise ValueError("bad pick")
+    return check
+
+
+def writers_room(base):
+    """Pitcher -> showrunner -> writer -> script doctor. Each extra step falls back to the plain writer."""
+    notes = {}
+    try:
+        pitches = gemini_json(base(PITCHER), 1.0, _need_pitches, tag="pitches")["pitches"][:5]
+        listed = "\n".join(f"{i + 1}. {p.get('idea')} | hook: {p.get('hook')} | twist: {p.get('twist')} | why: "
+                           f"{p.get('why_parents_laugh')}" for i, p in enumerate(pitches))
+        choice = gemini_json(base(SHOWRUNNER).replace("PITCHES", listed), 0.4, _need_pick(len(pitches)),
+                             tag="showrunner")
+        chosen = pitches[int(choice["pick"]) - 1]
+        notes = {"pitches": pitches, "pick": int(choice["pick"]), "notes": choice.get("notes", [])}
+        pitch_text = ("Write THIS pitch, chosen by the showrunner: " + json.dumps(chosen, ensure_ascii=False) +
+                      "\nShowrunner's notes: " + " / ".join(map(str, choice.get("notes", []))))
+    except Exception as e:  # noqa: BLE001
+        log(f"writers' room: pitching skipped: {str(e)[:200]}")
+        pitch_text = "Invent the situation yourself."
+    ep = gemini_json(base(WRITER).replace("THE_PITCH", pitch_text), 0.9, validate_episode, tag="episode")
+    try:
+        fixed = gemini_json(DOCTOR.replace("EPISODE", json.dumps(ep, ensure_ascii=False)), 0.5, validate_episode,
+                            tag="script doctor")
+        notes["doctor"] = "applied"
+        ep = fixed
+    except Exception as e:  # noqa: BLE001
+        log(f"writers' room: script doctor skipped: {str(e)[:200]}")
+        notes["doctor"] = "skipped"
+    return ep, notes
 
 
 def validate_episode(ep):
@@ -322,16 +405,22 @@ def scene_video(i, src_kind, src, dur, dst):
 
 
 
-def start_episode(history):
+def start_episode(history, dry=False):
     rows = channel_numbers(history)
     series = pick_series(history, rows)
     number = sum(1 for h in history if h.get("series") == series["key"]) + 1
     earlier = "; ".join(f"{h['title']} ({h.get('idea', '')})" for h in history[-40:]) or "none yet"
     timely, facts = context.build()
-    prompt = (WRITER.replace("SERIES_NAME", series["name"]).replace("SERIES_ABOUT", series["about"])
-              .replace("EPISODE_NO", str(number)).replace("EARLIER", earlier).replace("TIMELY", timely)
-              .replace("LESSONS", lessons(rows)))
-    ep = gemini_json(prompt, 0.95, validate_episode, tag="episode")
+    lesson = lessons(rows)
+
+    def base(text):
+        return (text.replace("SERIES_NAME", series["name"]).replace("SERIES_ABOUT", series["about"])
+                .replace("EPISODE_NO", str(number)).replace("EARLIER", earlier).replace("TIMELY", timely)
+                .replace("LESSONS", lesson))
+    ep, room = writers_room(base)
+    if dry:      # mode "write": the writers' room only, nothing queued
+        report(step="dry run", series=series["name"], episode=number, room=room, episode_json=ep, timely=facts)
+        return
     jobs = episode_jobs(ep, random.randint(1, 10**6))
     pending = {"kind": "episode", "id": uuid.uuid4().hex[:12], "attempt": 1, "series": series["key"],
                "series_name": series["name"], "episode": number, "ep": ep, "jobs": jobs,
@@ -339,7 +428,7 @@ def start_episode(history):
                "pushed_at": now().isoformat()}
     store("pending.json", pending)
     report(step="started", title=ep["title"], series=series["name"], episode=number, idea=ep.get("idea", ""),
-           timely=facts)
+           timely=facts, room=room)
 
 
 def finish_episode(pending, raw, done, history):
@@ -534,6 +623,8 @@ if __name__ == "__main__":
     try:
         if mode == "art":
             art()
+        elif mode == "write":
+            start_episode(load("history.json", []), dry=True)
         else:
             tick(force=(mode == "start"))
     except Exception:  # noqa: BLE001

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "tick (normal), start (an episode now) or art (channel art)"
+        description: "tick (normal), start (an episode now), art (channel art) or write (test the writers' room only)"
         required: false
         default: "tick"
       series:
