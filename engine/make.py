@@ -222,7 +222,19 @@ def writers_room(base):
     except Exception as e:  # noqa: BLE001
         log(f"writers' room: script doctor skipped: {str(e)[:200]}")
         notes["doctor"] = "skipped"
-    return ep, notes
+    return clean_words(ep), notes
+
+
+def clean_words(ep):
+    """Anything spoken or shown as text uses plain names, never the picture tokens ({MAX} -> Max)."""
+    for k in ("title", "description", "comment", "idea"):
+        if isinstance(ep.get(k), str):
+            ep[k] = expand(ep[k], short=True)
+    ep["tags"] = [expand(str(t), short=True).lower() for t in ep.get("tags", [])]
+    for sc in ep["scenes"]:
+        for ln in sc["lines"]:
+            ln["text"] = re.sub(r"[{}]", "", expand(str(ln["text"]), short=True))
+    return ep
 
 
 def validate_episode(ep):
