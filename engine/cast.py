@@ -17,6 +17,8 @@ LOOKS = {
             "t-shirt"),
     "GRANDMA": ("Grandma, a sweet grandmother with short silver curly hair, round glasses and a lavender cardigan"),
     "BISCUIT": ("Biscuit, a fluffy golden retriever puppy with a red collar"),
+    "BEEP": ("Beep, the family's small round white home robot with a glowing blue face screen showing two big oval "
+             "eyes, stubby arms and little wheels"),
 }
 
 # Gemini prebuilt voices. Every character but the puppy talks.
@@ -30,12 +32,14 @@ VOICES = {
     "grandma": ("Gacrux", "Say this as a sweet American grandmother in her seventies, gentle, warm and amused:"),
     "narrator": ("Sulafat", "Say this as a warm, playful storyteller narrating a family cartoon, with a smile in the "
                             "voice:"),
+    "beep": ("Zephyr", "Say this as a cheerful, very polite little home robot that takes every order literally: bright, "
+                       "precise, slightly robotic and proud of itself:"),
 }
 # when a voice name is refused, the nearest of the long-standing ones
-VOICE_FALLBACK = {"Achird": "Charon", "Gacrux": "Kore", "Sulafat": "Charon"}
+VOICE_FALLBACK = {"Achird": "Charon", "Gacrux": "Kore", "Sulafat": "Charon", "Zephyr": "Puck"}
 
 CAPTION_COLOURS = {"lulu": "&H00B67EFF", "max": "&H00FFB54D", "mom": "&H0066E0FF", "dad": "&H0080FF80",
-                   "grandma": "&H00FFB0E0", "narrator": "&H00FFFFFF"}      # ASS colours (&HAABBGGRR)
+                   "grandma": "&H00FFB0E0", "narrator": "&H00FFFFFF", "beep": "&H00FFE04D"}  # ASS (&HAABBGGRR)
 
 SERIES = [
     {"key": "mischief", "name": "Lulu's Mischief",
@@ -54,6 +58,11 @@ SERIES = [
     {"key": "grandma", "name": "At Grandma's",
      "about": "A visit to Grandma's house: Grandma spoils Lulu, breaks every rule Mom set, and the two of them hide "
               "it together until the funny reveal."},
+    {"key": "robot", "name": "Lulu & the Robot",
+     "about": "The family's smart home helpers (Beep the little home robot, the talking smart speaker, the robot "
+              "vacuum) start taking Lulu's toddler orders way too literally and the house slips out of the grown-ups' "
+              "control: 100 bananas ordered online, every light blinking to her song, the vacuum 'adopting' her "
+              "teddy. The grown-ups panic, Lulu stays the boss. A funny, never scary take on AI getting out of hand."},
     {"key": "first_time", "name": "Lulu's First Time",
      "about": "Lulu tries something for the first time (lemon, snow, the vacuum cleaner, a haircut, the dentist "
               "chair, a big slide) and reacts in the funniest, sweetest way."},

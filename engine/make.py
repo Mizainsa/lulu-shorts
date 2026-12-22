@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from cast import CAPTION_COLOURS, LOOKS, SERIES, STYLE, VOICE_FALLBACK, VOICES  # noqa: E402
 from common import gemini_json, log, say  # noqa: E402
+import context  # noqa: E402
 
 STATE = os.environ.get("LULU_STATE", "lulu_state")
 OUT = os.environ.get("LULU_OUT", "lulu_out")
@@ -37,7 +38,8 @@ DAILY = int(os.environ.get("LULU_DAILY", "1"))        # episodes a day (free Kag
 START_HOUR = int(os.environ.get("LULU_START_HOUR", "15"))   # UTC hour the day's episode starts (18:00 Riyadh)
 GIVE_UP_HOURS = 40             # an episode whose GPU work has not come back by then is dropped
 SHORT_NAMES = {"LULU": "the little toddler girl", "MAX": "the boy", "MOM": "the mother", "DAD": "the father",
-               "GRANDMA": "the grandmother", "BISCUIT": "the puppy"}
+               "GRANDMA": "the grandmother", "BISCUIT": "the puppy", "BEEP": "the little white robot"}
+TOKENS = r"\{(" + "|".join(LOOKS) + r")\}"
 
 
 def now():
@@ -85,10 +87,20 @@ The family (write them in the image and motion text ONLY as these tokens, exactl
 cake!").
 {MAX} = Max, 8, her big brother.
 {MOM} = Mom.  {DAD} = Dad.  {GRANDMA} = Grandma.  {BISCUIT} = Biscuit, the family's puppy (he never talks).
+{BEEP} = Beep, the family's little home robot (speaker "beep"); he obeys Lulu too literally. Mostly in the series \
+"Lulu & the Robot", only now and then elsewhere.
 
 This episode's series: "SERIES_NAME" — SERIES_ABOUT
 This is episode EPISODE_NO of the series.
 Earlier episodes of the channel (do NOT repeat their situation or joke): EARLIER
+
+What is going on for the viewers right now (use it so the episode feels like today):
+TIMELY
+- If Christmas, New Year or another big family holiday is 4 days away or less, make this episode a holiday special \
+of its series (decorations, presents, cookies for Santa, holiday dinner, countdown, party hats).
+- You may borrow ONE of today's trending topics only if it is family-safe and fits a toddler's home naturally (a \
+gadget, the weather, a popular game or dance, AI and robots). Never news tragedies, crime, politics, real people, \
+sports results or brands.
 
 How a Short is built:
 - Exactly 6 scenes. Each scene becomes ONE 5-second animated shot made from a single still picture, so each scene \
@@ -99,7 +111,7 @@ no crowds; at most 3 characters in a picture, with the faces clearly visible.
 discovers something), so a viewer must keep watching to know how it happened. Scenes 2-5 tell how it happened and \
 escalate. Scene 6 is the punchline: a sweet or funny twist that makes people replay and comment.
 - Dialogue: short, natural, spoken American English. Each scene has 1 or 2 lines and at most 14 words in total, \
-so it is spoken in about 5 seconds. Speakers: lulu, max, mom, dad, grandma, narrator. The narrator may speak at \
+so it is spoken in about 5 seconds. Speakers: lulu, max, mom, dad, grandma, beep, narrator. The narrator may speak at \
 most twice in the episode; the family does most of the talking. Lines must be easy for a voice actor: no stage \
 directions inside the text, no emojis, no sound words except simple ones like "Uh-oh!" or "Whoa!".
 - "image": the still picture: the place (keep ONE home location style for the whole episode and repeat its key \
@@ -111,9 +123,12 @@ the tokens. Keep it small and natural.
 - "title": a catchy YouTube title, at most 60 characters, curiosity and humor, one emoji at the end, no hashtags.
 - "description": two short sentences about the moment plus one question that invites parents to comment.
 - "tags": 8-12 search tags (lowercase).
+- "comment": the channel's own first comment under the Short: one short, warm question that makes parents answer \
+with their own story (at most 20 words, one emoji).
 
 Return ONLY this JSON:
-{"title": "...", "description": "...", "tags": ["..."], "idea": "<one sentence: the situation and the twist>",
+{"title": "...", "description": "...", "tags": ["..."], "comment": "...",
+ "idea": "<one sentence: the situation and the twist>",
  "scenes": [{"image": "...", "motion": "...", "lines": [{"who": "mom", "text": "..."}]}]}"""
 
 
@@ -126,7 +141,7 @@ def validate_episode(ep):
     for k, s in enumerate(sc):
         if not s.get("image") or not s.get("motion"):
             raise ValueError(f"scene {k + 1}: image or motion missing")
-        if not re.search(r"\{(LULU|MAX|MOM|DAD|GRANDMA|BISCUIT)\}", s["image"]):
+        if not re.search(TOKENS, s["image"]):
             raise ValueError(f"scene {k + 1}: no character token in the image")
         lines = s.get("lines") or []
         if not 1 <= len(lines) <= 2:
@@ -154,7 +169,7 @@ def pick_series(history):
 
 def expand(text, short=False):
     names = SHORT_NAMES if short else LOOKS
-    return re.sub(r"\{(LULU|MAX|MOM|DAD|GRANDMA|BISCUIT)\}", lambda m: names[m.group(1)], text)
+    return re.sub(TOKENS, lambda m: names[m.group(1)], text)
 
 
 
@@ -259,15 +274,17 @@ def start_episode(history):
     series = pick_series(history)
     number = sum(1 for h in history if h.get("series") == series["key"]) + 1
     earlier = "; ".join(f"{h['title']} ({h.get('idea', '')})" for h in history[-40:]) or "none yet"
+    timely, facts = context.build()
     prompt = (WRITER.replace("SERIES_NAME", series["name"]).replace("SERIES_ABOUT", series["about"])
-              .replace("EPISODE_NO", str(number)).replace("EARLIER", earlier))
+              .replace("EPISODE_NO", str(number)).replace("EARLIER", earlier).replace("TIMELY", timely))
     ep = gemini_json(prompt, 0.95, validate_episode, tag="episode")
     jobs = episode_jobs(ep, random.randint(1, 10**6))
     pending = {"kind": "episode", "id": uuid.uuid4().hex[:12], "attempt": 1, "series": series["key"],
                "series_name": series["name"], "episode": number, "ep": ep, "jobs": jobs,
                "pushed_at": now().isoformat()}
     store("pending.json", pending)
-    report(step="started", title=ep["title"], series=series["name"], episode=number, idea=ep.get("idea", ""))
+    report(step="started", title=ep["title"], series=series["name"], episode=number, idea=ep.get("idea", ""),
+           timely=facts)
 
 
 def finish_episode(pending, raw, done, history):
@@ -359,8 +376,8 @@ def finish_episode(pending, raw, done, history):
     desc = (ep.get("description", "").strip() + f"\n\n{series_name} • Episode {number}\n\n"
             "#shorts #funny #toddler #animation #family #momlife #cartoon")
     meta = {"title": ep["title"].strip(), "description": desc, "tags": tags, "sha256": digest,
-            "made_at": now().isoformat(), "series": pending["series"], "episode": number,
-            "seconds": round(length, 1), "idea": ep.get("idea", "")}
+            "made_at": now().isoformat(), "series": pending["series"], "series_name": series_name, "episode": number,
+            "seconds": round(length, 1), "idea": ep.get("idea", ""), "comment": str(ep.get("comment", "")).strip()}
     json.dump(meta, open(os.path.join(OUT, "meta.json"), "w"), indent=1, ensure_ascii=False)
     history.append({k: meta[k] for k in ("title", "series", "episode", "made_at", "idea", "sha256")})
     store("history.json", history)
