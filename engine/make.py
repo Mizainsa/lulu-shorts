@@ -216,7 +216,7 @@ def pick_series(history, rows=()):
     counts = {s["key"]: sum(1 for h in history if h.get("series") == s["key"]) for s in SERIES}
     last = history[-1]["series"] if history else None
     order = [s for s in SERIES if s["key"] != last] or SERIES
-    return min(order, key=lambda s: (counts[s["key"]], SERIES.index(s)))
+    return min(order, key=lambda s: (counts[s["key"]], not s.get("launch"), SERIES.index(s)))
 
 
 def expand(text, short=False):

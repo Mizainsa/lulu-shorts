@@ -58,7 +58,7 @@ SERIES = [
     {"key": "grandma", "name": "At Grandma's",
      "about": "A visit to Grandma's house: Grandma spoils Lulu, breaks every rule Mom set, and the two of them hide "
               "it together until the funny reveal."},
-    {"key": "robot", "name": "Lulu & the Robot",
+    {"key": "robot", "name": "Lulu & the Robot", "launch": True,   # the AI-gets-out-of-hand theme leads the rotation
      "about": "The family's smart home helpers (Beep the little home robot, the talking smart speaker, the robot "
               "vacuum) start taking Lulu's toddler orders way too literally and the house slips out of the grown-ups' "
               "control: 100 bananas ordered online, every light blinking to her song, the vacuum 'adopting' her "
