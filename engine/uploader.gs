@@ -58,10 +58,34 @@ function playlist_(key, name) {
   return p.id;
 }
 
+/** Put a video in a playlist unless it is already there. */
+function addToPlaylist_(pl, vid) {
+  var there = YouTube.PlaylistItems.list('id', {playlistId: pl, videoId: vid, maxResults: 1}).items || [];
+  if (there.length) return;
+  YouTube.PlaylistItems.insert({snippet: {playlistId: pl, resourceId: {kind: 'youtube#video', videoId: vid}}},
+                               'snippet');
+}
+
+/** Playlist additions that failed right after an upload (YouTube sometimes refuses a brand-new video) are tried
+ *  again on every run, up to 12 times. */
+function retryPlaylists_() {
+  var queue = JSON.parse(prop_('PENDING_PLAYLIST') || '[]');
+  if (!queue.length) return;
+  var left = [];
+  queue.forEach(function (q) {
+    try { addToPlaylist_(q.pl, q.vid); } catch (err) {
+      q.tries = (q.tries || 0) + 1;
+      if (q.tries < 12) left.push(q);
+    }
+  });
+  setProp_('PENDING_PLAYLIST', JSON.stringify(left));
+}
+
 function publishLatest() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) return 'busy';
   try {
+    try { retryPlaylists_(); } catch (err) { /* next run tries again */ }
     var m = fetch_('meta.json');
     if (!m) return 'no Short yet';
     var meta = JSON.parse(m.getContentText());
@@ -92,13 +116,18 @@ function publishLatest() {
     var link = 'https://youtube.com/shorts/' + res.id;
     setProp_('LAST_PUBLISHED', JSON.stringify({title: meta.title, id: res.id, link: link, at: new Date().toISOString()}));
     var notes = [];
+    var pl = null;
     try {
-      var pl = playlist_(meta.series, meta.series_name);
+      pl = playlist_(meta.series, meta.series_name);
+      if (pl) addToPlaylist_(pl, res.id);
+    } catch (err) {
+      notes.push('playlist (will retry): ' + (err.message || err));
       if (pl) {
-        YouTube.PlaylistItems.insert({snippet: {playlistId: pl, resourceId: {kind: 'youtube#video', videoId: res.id}}},
-                                     'snippet');
+        var queue = JSON.parse(prop_('PENDING_PLAYLIST') || '[]');
+        queue.push({pl: pl, vid: res.id, tries: 0});
+        setProp_('PENDING_PLAYLIST', JSON.stringify(queue));
       }
-    } catch (err) { notes.push('playlist: ' + (err.message || err)); }
+    }
     try {
       if (meta.comment) {
         YouTube.CommentThreads.insert({snippet: {videoId: res.id,
