@@ -14,7 +14,7 @@ lost while Kaggle is busy: the episode waits in pending.json until its pictures 
 Files: LULU_STATE (state branch: history.json, pending.json), LULU_OUT (out branch: short.mp4, meta.json,
 sheet.jpg), ART_OUT (art mode).
 """
-import datetime, hashlib, io, json, os, random, re, shutil, subprocess, sys, time, urllib.error, urllib.request, uuid, wave
+import datetime, hashlib, io, json, os, random, re, shutil, subprocess, sys, time, traceback, urllib.error, urllib.request, uuid, wave
 
 import numpy as np
 from PIL import Image
@@ -39,7 +39,7 @@ FONT_NAME = "Luckiest Guy"
 SCENES = 6
 DAILY = int(os.environ.get("LULU_DAILY", "1"))        # episodes a day (free Kaggle GPU: 30 hours a week)
 START_HOUR = int(os.environ.get("LULU_START_HOUR", "15"))   # UTC hour the day's episode starts (18:00 Riyadh)
-GIVE_UP_HOURS = 40             # an episode whose GPU work has not come back by then is dropped
+GIVE_UP_HOURS = 30             # an episode whose GPU work has not come back by then is dropped
 SHORT_NAMES = {"LULU": "the little toddler girl", "MAX": "the boy", "MOM": "the mother", "DAD": "the father",
                "GRANDMA": "the grandmother", "BISCUIT": "the puppy", "BEEP": "the little white robot"}
 TOKENS = r"\{(" + "|".join(LOOKS) + r")\}"
@@ -675,7 +675,11 @@ def tick(force=False):
             store("pending.json", None)
             report(step="art ready", files=sorted(os.listdir(ART_OUT)))
             return
-        problem = finish_episode(pending, raw, {"secs": man.get("secs"), "failed": man.get("failed")}, history)
+        try:
+            problem = finish_episode(pending, raw, {"secs": man.get("secs"), "failed": man.get("failed")}, history)
+        except Exception as e:  # noqa: BLE001 — a crash must never keep an episode stuck: retry once, then drop
+            log(traceback.format_exc()[-3000:])
+            problem = f"assembly failed: {type(e).__name__}: {str(e)[:300]}"
         if problem is None:
             return
         if pending.get("attempt", 1) < 2:          # once more with the same episode
@@ -734,6 +738,5 @@ if __name__ == "__main__":
         else:
             tick(force=(mode == "start"))
     except Exception:  # noqa: BLE001
-        import traceback
         report(step="error", error=traceback.format_exc()[-2000:])
         raise

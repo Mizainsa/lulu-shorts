@@ -1,5 +1,6 @@
 # Backup clock for the lulu engine when GitHub's own schedule does not fire: asks for a tick every 30 minutes for
-# about five and a half hours, then starts a fresh clock (GITHUB_TOKEN may start workflow_dispatch runs).
+# about five hours, then starts a fresh clock (GITHUB_TOKEN may start workflow_dispatch runs). If a hand-over is
+# ever lost, every lulu run (hourly schedule or tick) restarts the clock, so neither can stay stopped.
 name: lulu-clock
 
 on:
@@ -22,6 +23,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          # GitHub switches off the hourly schedule of a quiet public repository after 60 days: keep it on
+          gh api -X PUT "repos/$REPO/actions/workflows/lulu.yml/enable" && echo "hourly schedule on" || true
           end=$(( $(date +%s) + 300*60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             gh api -X POST "repos/$REPO/actions/workflows/lulu.yml/dispatches" -f ref=main -f "inputs[mode]=tick" && echo "tick asked $(date -u +%T)" || echo "tick request failed"
