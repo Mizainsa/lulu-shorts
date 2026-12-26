@@ -1,0 +1,23 @@
+{
+ "step": "made",
+ "title": "The Boxing Day Box Mansion 📦",
+ "seconds": 29.9,
+ "scenes": {
+  "0": "motion",
+  "1": "motion",
+  "2": "still",
+  "3": "motion",
+  "4": "motion",
+  "5": "still"
+ },
+ "voices": {
+  "lulu": "Leda",
+  "dad": "Achird"
+ },
+ "kaggle_secs": 8301,
+ "review": {
+  "2": "distorted face in the cardboard slit and artifacts on the character",
+  "5": "two versions of the girl character in the window and an extra finger on the man's hand"
+ },
+ "at": "2026-12-26T22:00:49.237211+00:00"
+}
