@@ -383,7 +383,8 @@ def episode_jobs(ep, seed):
                      "image": STYLE + expand(s["image"]) + ". Each character appears only once in the picture (no "
                      "twins, no duplicates, no reflections of people), natural hands with five fingers. No text, no "
                      "letters, no watermark.",
-                     "motion": expand(s["motion"], short=True) + ". Pixar-style 3D animation, lively expressive "
+                     "motion": re.sub(r"\s*\b(in )?slow[- ]motion\b", "", expand(s["motion"], short=True))
+                     + ". Pixar-style 3D animation, lively expressive "
                      "acting, clear visible movement at normal speed, the same characters with the same faces and "
                      "clothes, the same room, no text"})
     return jobs
