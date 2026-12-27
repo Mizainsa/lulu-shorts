@@ -39,6 +39,8 @@ FONT_NAME = "Luckiest Guy"
 SCENES = 6
 DAILY = int(os.environ.get("LULU_DAILY", "1"))        # episodes a day (free Kaggle GPU: 30 hours a week)
 START_HOUR = int(os.environ.get("LULU_START_HOUR", "15"))   # UTC hour the day's episode starts (18:00 Riyadh)
+CLIP_S = 81 / 16                # one animated shot: 81 frames at 16 fps
+MIN_SCENE_S = 2.8              # the shortest shot on screen
 GIVE_UP_HOURS = 30             # an episode whose GPU work has not come back by then is dropped
 SHORT_NAMES = {"LULU": "the little toddler girl", "MAX": "the boy", "MOM": "the mother", "DAD": "the father",
                "GRANDMA": "the grandmother", "BISCUIT": "the puppy", "BEEP": "the little white robot"}
@@ -113,17 +115,23 @@ popular game or dance, AI and robots). Never news tragedies, crime, politics, re
 THE_PITCH
 
 How a Short is built:
-- Exactly 6 scenes. Each scene becomes ONE 5-second animated shot made from a single still picture, so each scene \
-shows ONE simple, clear moment with small, natural movement that fits in 5 seconds (pouring, giggling, a slow head \
-turn, hiding something behind the back, a gasp, a hug, a tiny dance). No cuts inside a scene, no complex action, \
-no crowds; at most 3 characters in a picture, with the faces clearly visible.
+- Exactly 6 scenes. Each scene becomes ONE animated shot of up to 5 seconds made from a single still picture. Each \
+shot shows ONE clear, visible action done with the whole body or the face (runs in, jumps up, throws up both arms, \
+spins, peeks out from behind the sofa, slides across the floor, claps, drops the jaw, hugs, tiptoes away). Never tiny \
+hand work with small objects close to the camera (hands and fingers break in animation). At most 2 characters in a \
+picture (3 only if the story truly needs it), each one shown exactly once, faces clearly visible, medium or wide shot.
+- The story is a clear chain of cause and effect in ONE place: every scene is caused by the scene before it. A \
+stranger reading only the six captions in order must understand who wanted what, what went wrong and why the ending \
+is funny. The grown-ups' and Max's lines carry the story in natural full sentences; Lulu says 1 to 5 cute, clear \
+words. No cryptic lines that only make sense to the writer.
 - Every episode must be its own story: a fresh setup, a different twist and a different outcome from the earlier \
 episodes (not "Lulu breaks something, Mom gasps" again). Vary who discovers what, where it happens and how it ends \
 (Lulu wins, Max gets blamed, Dad joins in, Grandma covers for her, the robot "helps"...). The jokes land for \
 PARENTS (their tired, loving point of view), not for small children.
 - Scene 1 is the hook: open on the funniest or most surprising moment (the mess is already there, or a grown-up \
 discovers something), so a viewer must keep watching to know how it happened. Scenes 2-5 tell how it happened and \
-escalate. Scene 6 is the punchline: a sweet or funny twist that makes people replay and comment.
+escalate. Scene 6 is the punchline: the funniest picture of the episode together with its clearest funny line (a \
+reveal, a reversal or a callback to scene 1), so parents replay and comment.
 - Dialogue: short, natural, spoken American English. Each scene has 1 or 2 lines and at most 14 words in total, \
 so it is spoken in about 5 seconds. Speakers: lulu, max, mom, dad, grandma, beep, narrator. The narrator may speak at \
 most twice in the episode; the family does most of the talking. Lines must be easy for a voice actor: no stage \
@@ -132,8 +140,9 @@ directions inside the text, no emojis, no sound words except simple ones like "U
 details in every scene so it looks the same), who is where, their expressions, the action frozen mid-moment, the \
 camera (eye level, medium or medium-close shot), warm light. Use the tokens for the people. No text, signs or \
 screens with writing in the picture.
-- "motion": what moves during the 5 seconds and how the camera moves (slow push-in, gentle pan or still), using \
-the tokens. Keep it small and natural.
+- "motion": one sentence with strong verbs: the visible action in this shot (what the body does and how the face \
+changes) and a simple camera move (a slow push-in, or a short pan following the action), using the tokens. The action \
+must be big enough to see clearly, at normal speed.
 - "title": a catchy YouTube title of 4-7 words (20-45 characters), curiosity and humor, one emoji at the end, no \
 hashtags.
 - "description": two short sentences about the moment plus one question that invites parents to comment.
@@ -151,8 +160,8 @@ Return ONLY this JSON:
 ROOM_BRIEF = WRITER.split("How a Short is built:")[0].replace("You write ONE episode", "You work on ONE episode")
 
 PITCHER = ROOM_BRIEF.replace("THE_PITCH", "") + """Your job: pitch 5 DIFFERENT episode ideas for this series. Each must \
-work as six simple 5-second shots, open on a funny or surprising moment, escalate, and end on a twist parents want to \
-replay and share. Make them clearly different from each other and from the earlier episodes.
+work as six 5-second shots in ONE place with a clear cause-and-effect story that a stranger understands from the \
+captions alone, open on a funny or surprising moment, escalate, and end on a twist parents want to replay and share. Make them clearly different from each other and from the earlier episodes.
 
 Return ONLY this JSON:
 {"pitches": [{"idea": "<the situation in one sentence>", "hook": "<the opening shot>",
@@ -181,7 +190,13 @@ most 14 words in total; the narrator speaks at most twice.
 end on a picture that flows naturally back into scene 1, so the Short loops.
 - Every "image" must use the character tokens exactly as given ({LULU}, {MAX}, {MOM}, {DAD}, {GRANDMA}, {BISCUIT}, \
 {BEEP}), keep one home location style in every scene, show at most 3 characters, and contain no text, signs or \
-writing; every "motion" stays small and natural for 5 seconds.
+writing; every "motion" is one big, clearly visible body or face action at normal speed with a simple camera move; \
+no tiny hand work with small objects close to the camera; at most 2 characters per picture (3 only if needed), each \
+character exactly once (no twins, no duplicates).
+- Story logic: read the six captions alone, in order. A stranger must understand who wanted what, what went wrong \
+and why the end is funny. Every scene must follow from the one before and happen in the same place as scene 1. \
+Rewrite cryptic or disconnected lines; let Mom, Dad, Max or Grandma say the clear sentence and keep Lulu's lines \
+short and cute.
 - Nothing unsafe for a child, no brands, no real people, nothing scary or mean.
 - Title of 4-7 words with one emoji; description of two short sentences plus a question; 8-12 lowercase tags; one \
 warm first comment question.
@@ -365,9 +380,12 @@ def episode_jobs(ep, seed):
     jobs = []
     for i, s in enumerate(ep["scenes"]):
         jobs.append({"name": f"s{i:02d}", "i": i, "w": IMG_W, "h": IMG_H, "seed": seed + i,
-                     "image": STYLE + expand(s["image"]) + ". No text, no letters, no watermark.",
-                     "motion": expand(s["motion"], short=True) + ". Pixar-style 3D animation, smooth natural "
-                     "motion, the same characters with the same faces and clothes, the same room, no text"})
+                     "image": STYLE + expand(s["image"]) + ". Each character appears only once in the picture (no "
+                     "twins, no duplicates, no reflections of people), natural hands with five fingers. No text, no "
+                     "letters, no watermark.",
+                     "motion": expand(s["motion"], short=True) + ". Pixar-style 3D animation, lively expressive "
+                     "acting, clear visible movement at normal speed, the same characters with the same faces and "
+                     "clothes, the same room, no text"})
     return jobs
 
 
@@ -411,7 +429,7 @@ def scene_video(i, src_kind, src, dur, dst):
         n = float(sh(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
                       "stream=nb_read_packets", "-of", "csv=p=0", src]).strip() or 81)
         length = n / 16.0
-        f = min(max(dur / length, 1.0), 1.45)
+        f = 1.0                                   # never slowed down: slow motion looked sluggish
         pad = max(0.0, dur - length * f) + 0.2
         vf = (f"setpts={f:.4f}*PTS,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
               f"crop=1080:1920,minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
@@ -562,7 +580,25 @@ def finish_episode(pending, raw, done, history):
             if k + 1 < len(s["lines"]):
                 parts.append(np.zeros(int(0.22 * 24000), np.float32))
                 cur += 0.22
-        dur = max(cur + 0.45, 5.0)
+        src = next((os.path.join(raw, f"{p}_{i:02d}.mp4") for p in ("up", "clip")
+                    if os.path.exists(os.path.join(raw, f"{p}_{i:02d}.mp4"))), None)
+        if i in rejected:
+            src = None
+        if src and cur + 0.35 > CLIP_S:          # a long line: speak a little faster instead of freezing the picture
+            speed = min((cur + 0.35) / CLIP_S, 1.15)
+            parts, cur, spans = [np.zeros(int(0.25 * 24000), np.float32)], 0.25, []
+            for k, ln in enumerate(s["lines"]):
+                w = os.path.join(WORK, f"line_{i:02d}_{k}.wav")
+                sh(["ffmpeg", "-y", "-v", "error", "-i", w, "-filter:a", f"atempo={speed:.3f}", "-ar", "24000",
+                    "-ac", "1", w + ".fast.wav"])
+                x = wav_read(w + ".fast.wav")
+                spans.append((cur, cur + len(x) / 24000, ln))
+                parts.append(x)
+                cur += len(x) / 24000
+                if k + 1 < len(s["lines"]):
+                    parts.append(np.zeros(int(0.18 * 24000), np.float32))
+                    cur += 0.18
+        dur = max(cur + 0.35, MIN_SCENE_S)        # cut when the line ends: a snappier pace than fixed 5 s shots
         a = np.concatenate(parts)
         audio.append(np.concatenate([a, np.zeros(int(dur * 24000) - len(a), np.float32)]))
         for st, en, ln in spans:
@@ -573,10 +609,6 @@ def finish_episode(pending, raw, done, history):
                 c1 = c0 + per * len(ch)
                 events.append((t0 + c0, t0 + c1 + (0.25 if ch is chunks[-1] else 0.0), ln["who"], " ".join(ch)))
                 c0 = c1
-        src = next((os.path.join(raw, f"{p}_{i:02d}.mp4") for p in ("up", "clip")
-                    if os.path.exists(os.path.join(raw, f"{p}_{i:02d}.mp4"))), None)
-        if i in rejected:
-            src = None
         dst = os.path.join(WORK, f"scene_{i:02d}.mp4")
         scene_video(i, "clip" if src else "still", src or stills[i], dur, dst)
         used[i] = "motion" if src else "still"
