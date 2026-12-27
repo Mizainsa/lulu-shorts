@@ -144,6 +144,34 @@ def sparks():
     return {k: v for k, v in out.items() if not UNSAFE.search(v)}
 
 
+# what parents type into YouTube search right now (YouTube's own autocomplete, US): real, relatable toddler moments
+PARENT_SEEDS = ["when your toddler", "toddler won't", "my toddler keeps", "toddler funny", "when your kid",
+                "toddler tries", "mom life", "dad life", "toddler vs", "toddler first time", "toddler refuses",
+                "toddler obsessed with"]
+NOT_FUNNY = re.compile(r"\b(hit\w*|bit(e|ing)|throw(ing)? up|vomit\w*|sick|fever|hell|damn|pregnan\w*|codes?|"
+                       r"diagnos\w*|autis\w*|speech delay|hospital|cry(ing)? all|seizure\w*|choke\w*|scream\w* at)\b",
+                       re.I)
+
+
+def parent_searches(today=None, seeds=4):
+    """Today's real YouTube searches by parents, from a rotating set of seeds (a few requests a day)."""
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    k = today.toordinal()
+    picks = [PARENT_SEEDS[(k * seeds + i) % len(PARENT_SEEDS)] for i in range(seeds)]
+    found = []
+    for q in picks:
+        try:
+            raw = fetch("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&gl=US&hl=en&q=" +
+                        urllib.parse.quote(q))
+            for s in json.loads(raw.decode("utf-8", "ignore"))[1]:
+                s = s.strip()
+                if s != q and s not in found and not NOT_FUNNY.search(s) and not UNSAFE.search(s):
+                    found.append(s)
+        except Exception:  # noqa: BLE001
+            continue
+    return found[:14]
+
+
 def build(today=None):
     today = today or datetime.datetime.now(datetime.timezone.utc).date()
     north, south = season(today)
@@ -162,12 +190,16 @@ def build(today=None):
     trends = trending()
     for name, titles in trends.items():
         lines.append(f"Trending searches today in {name}: " + ", ".join(titles))
+    asks = parent_searches(today)
+    if asks:
+        lines.append("What parents are searching on YouTube right now (real searches; each is a relatable moment you "
+                     "MAY build the episode on): " + "; ".join(asks))
     spark = sparks()
     if spark:
         lines.append("Small sparks you MAY use (only if they fit naturally): " +
                      "; ".join(f"{k}: \"{v}\"" for k, v in spark.items()))
     return "\n".join(lines), {"soon": [(str(d), w) for d, w, _ in soon], "fun": fun, "weather": sky,
-                              "trends": trends, "sparks": spark}
+                              "trends": trends, "parents": asks, "sparks": spark}
 
 
 def days_word(n):

@@ -63,6 +63,15 @@ SERIES = [
               "vacuum) start taking Lulu's toddler orders way too literally and the house slips out of the grown-ups' "
               "control: 100 bananas ordered online, every light blinking to her song, the vacuum 'adopting' her "
               "teddy. The grown-ups panic, Lulu stays the boss. A funny, never scary take on AI getting out of hand."},
+    {"key": "trend", "name": "Lulu Tries the Trend", "launch": True,
+     "about": "Lulu copies something viral she saw on Mom's phone or heard from Max: a dance, a challenge, a new "
+              "gadget, a catchphrase, a holiday tradition, a trending snack. She does it her own toddler way, it goes "
+              "hilariously wrong (or better than the grown-ups), and the family gets pulled in. Take the trend from "
+              "today's trending searches, fun days or parents' searches; never anything unsafe to copy."},
+    {"key": "out", "name": "Lulu Out & About",
+     "about": "Lulu out in the world with the family: the supermarket checkout, a restaurant, the doctor's waiting "
+              "room, the airport, the playground, a birthday party. Every parent knows the moment; Lulu turns it into "
+              "a scene, then wins everyone over."},
     {"key": "first_time", "name": "Lulu's First Time",
      "about": "Lulu tries something for the first time (lemon, snow, the vacuum cleaner, a haircut, the dentist "
               "chair, a big slide) and reacts in the funniest, sweetest way."},

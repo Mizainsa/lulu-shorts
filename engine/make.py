@@ -105,7 +105,8 @@ TIMELY
 of its series (decorations, presents, cookies for Santa, holiday dinner, countdown, party hats).
 - The real weather where the viewers live may set the scene (a rainy day stuck indoors, a snow day, a hot \
 Australian Christmas) when it helps the joke. Dad may tell one groan-worthy dad joke if it fits.
-- Otherwise you may build the situation on ONE of today's fun days (a cookie day, a pajama day...) or borrow ONE of \
+- Otherwise you may build the situation on ONE real parents' search from the list (they are what parents live \
+right now), on ONE of today's fun days (a cookie day, a pajama day...) or borrow ONE of \
 today's trending topics, only if it is family-safe and fits a toddler's home naturally (a gadget, the weather, a \
 popular game or dance, AI and robots). Never news tragedies, crime, politics, real people, sports results or brands.
 
@@ -630,7 +631,8 @@ def finish_episode(pending, raw, done, history):
 
 # 2026-12 research (Virlo 7-day TikTok/IG data, vidIQ, YouTube rules): 3-5 hashtags, #shorts first; YouTube shows
 # three of them above the title
-SERIES_TAGS = {"mischief": "#toddlerlife", "vs_max": "#siblings", "dad_alone": "#dadlife", "biscuit": "#dogmomlife",
+SERIES_TAGS = {"trend": "#trend", "out": "#momlife",
+               "mischief": "#toddlerlife", "vs_max": "#siblings", "dad_alone": "#dadlife", "biscuit": "#dogmomlife",
                "grandma": "#grandma", "robot": "#aicomedy", "first_time": "#toddlerlife"}
 SEASON_TAGS = [("christmas", "#christmas"), ("boxing", "#christmasbreak"), ("new year", "#newyear"),
                ("halloween", "#halloween"), ("valentine", "#valentinesday"), ("easter", "#easter"),
