@@ -145,6 +145,12 @@ spoken there names it.
 so it is spoken in under 4 seconds. Speakers: lulu, max, mom, dad, grandma, beep, narrator. The narrator may speak at \
 most twice in the episode (best in scene 1, to set up the story); the family does most of the talking. Lines must be easy for a voice actor: no stage \
 directions inside the text, no emojis, no sound words except simple ones like "Uh-oh!" or "Whoa!".
+- Only write what a simple picture model can draw: people standing, sitting, running, hugging, pointing, holding or \
+wearing ONE ordinary object. It cannot draw faces or tongues touching glass, licking, reflections, mirrors, windows as \
+the main thing, smears, stains or drips, body parts on their own, a picture inside a picture, extreme close-ups, or \
+tricky contact between people and things. A joke that needs one of these is the wrong joke.
+- "place": the ONE place of the episode in 12-25 words (room or location, 3 fixed details, light). It is put into \
+every picture word for word, so all six shots happen there.
 - "image": the still picture, 35-60 words: the place (keep ONE home location style for the whole episode and repeat its key \
 details in every scene so it looks the same), who is where, their expressions, the action frozen mid-moment, the \
 camera (eye level, medium or medium-close shot), warm light. Use the tokens for the people. No text, signs or \
@@ -161,7 +167,7 @@ with their own story (at most 20 words, one emoji).
 
 Return ONLY this JSON:
 {"title": "...", "description": "...", "tags": ["..."], "comment": "...",
- "idea": "<one sentence: the situation and the twist>",
+ "idea": "<one sentence: the situation and the twist>", "place": "...",
  "scenes": [{"image": "...", "motion": "...", "lines": [{"who": "mom", "text": "..."}]}]}"""
 
 
@@ -208,11 +214,13 @@ and why the end is funny. Every scene must follow from the one before and happen
 Rewrite cryptic or disconnected lines; let Mom, Dad, Max or Grandma say the clear sentence and keep Lulu's lines \
 short and cute.
 - Every "image" stays 35-60 words and repeats the same description of the place and of the important object.
+- The picture model draws only simple staging: rewrite any scene that needs licking, faces or tongues on glass, \
+mirrors, reflections, smears, stains, loose body parts, pictures inside pictures or extreme close-ups.
 - Nothing unsafe for a child, no brands, no real people, nothing scary or mean.
 - Title of 4-7 words with one emoji; description of two short sentences plus a question; 8-12 lowercase tags; one \
 warm first comment question.
 
-Return ONLY the full, corrected episode JSON (same keys: title, description, tags, comment, idea, scenes)."""
+Return ONLY the full, corrected episode JSON (same keys: title, description, tags, comment, idea, place, scenes)."""
 
 
 def _need_pitches(d):
@@ -333,6 +341,8 @@ def clean_words(ep):
 def validate_episode(ep):
     if not isinstance(ep, dict) or not ep.get("title") or len(ep["title"]) > 75:
         raise ValueError("title missing or too long")
+    if not 8 <= len(str(ep.get("place", "")).split()) <= 40:
+        raise ValueError("place needs 12-25 words")
     sc = ep.get("scenes")
     if not isinstance(sc, list) or len(sc) != SCENES:
         raise ValueError(f"need exactly {SCENES} scenes")
@@ -444,20 +454,21 @@ def gpu_result(pending, dst):
     return "done", man
 
 
-def picture_prompt(s):
-    return (STYLE + expand(s["image"]) + ". Each character appears only once in the picture (no twins, no duplicates, "
+def picture_prompt(ep, s):
+    return (STYLE + expand(s["image"]) + " The setting is always: " + expand(str(ep.get("place", "")).strip(". ")) + ". Each character appears only once in the picture (no twins, no duplicates, "
             "no reflections of people), natural hands with five fingers. No text, no letters, no watermark.")
 
 
-def still_jobs(ep, seed):
-    """First GPU round: a few candidate pictures per scene, no motion."""
-    return [{"name": f"p{i:02d}_{c}", "w": IMG_W, "h": IMG_H, "seed": seed + 100 * c + i, "image": picture_prompt(s)}
-            for i, s in enumerate(ep["scenes"]) for c in range(CANDIDATES)]
+def still_jobs(ep, seed, scenes=None):
+    """A drawing round: a few candidate pictures for every scene (or only for `scenes`), no motion."""
+    return [{"name": f"p{i:02d}_{c}", "w": IMG_W, "h": IMG_H, "seed": seed + 100 * c + i,
+             "image": picture_prompt(ep, s)}
+            for i, s in enumerate(ep["scenes"]) if scenes is None or i in scenes for c in range(CANDIDATES)]
 
 
 def episode_jobs(ep, seeds):
     """Second GPU round: the chosen picture of each scene (same prompt and seed = same picture) and its motion."""
-    return [{"name": f"s{i:02d}", "i": i, "w": IMG_W, "h": IMG_H, "seed": seeds[i], "image": picture_prompt(s),
+    return [{"name": f"s{i:02d}", "i": i, "w": IMG_W, "h": IMG_H, "seed": seeds[i], "image": picture_prompt(ep, s),
              "motion": re.sub(r"\s*\b(in )?slow[- ]motion\b", "", expand(s["motion"], short=True))
              + ". Fast, energetic, exaggerated cartoon acting with big clear movement from the very first frame, "
              "Pixar-style 3D animation, the same characters with the same faces and clothes, everything they hold "
@@ -465,59 +476,88 @@ def episode_jobs(ep, seeds):
             for i, s in enumerate(ep["scenes"])]
 
 
-PICKER = """You are the art director of a 3D Pixar-style animated family comedy. The image is a grid: each row is one \
-scene of the story, in order; its COLS pictures (1 = left) are candidates for that scene. The scenes:
-SCENES
+PICKER = """You are the very strict art director of a 3D Pixar-style animated family comedy. The image shows COLS \
+candidate pictures (1 = left) for ONE shot of this story:
+STORY
 
-For each row pick the candidate that best shows what the scene needs: the right people, each exactly once and whole \
-(no fused bodies, no head on another body, no extra limbs), the important object clearly visible, the emotion readable, \
-the same characters and place as the other rows. Then write "motion" for the picture you picked, from what is REALLY in \
-it: one sentence, one big fast body or face action that can start at once from that pose and tells this scene's beat, \
-plus a simple camera move. Never use an object that is not in the picture. Call the people: PEOPLE.
-"score" is 1-10 for how well the picked picture shows the scene.
+THIS SHOT is number NUMBER: WANTED
+The place of the whole episode: PLACE
 
-Return ONLY this JSON: {"rows": [{"row": 1, "pick": 1, "score": 8, "motion": "..."}]}"""
+First write for each candidate what a stranger would literally see in it, including anything odd. Then score each 1-10:
+- 1-3 if anything is wrong or creepy: a loose body part, a monster, a giant or floating thing, fused bodies, a person \
+twice, extra limbs, a wrong person, dirt or wounds on a face;
+- 4-6 if it is clean but does not show this shot's beat: the action, the emotion or the important object is missing, \
+or it is clearly another place;
+- 7-10 only if a stranger understands the beat from the picture alone.
+Pick the best one. Write "motion" for it from what is REALLY in the picture: one sentence, one big fast body or face \
+action that starts at once from that pose and tells the beat, plus a simple camera move. Never use an object that is not \
+in the picture. Call the people: PEOPLE.
+If the best score is under 7, also write "fix": a new image description (35-60 words, simple staging that a picture \
+model can draw, people written as the tokens {LULU}, {MAX}, {MOM}, {DAD}, {GRANDMA}, {BISCUIT}, {BEEP}) that tells the \
+same beat and still fits the spoken line.
+
+Return ONLY this JSON: {"seen": ["...", "..."], "scores": [1, 1, 1], "pick": 1, "motion": "...", "fix": ""}"""
 
 
 def pick_stills(pending, raw):
-    """The art director chooses each scene's picture; the second GPU round then animates exactly those."""
+    """The art director judges each scene's candidates on their own. Scenes without a good picture are described anew and
+    drawn again (twice at most); when all are settled, the next GPU round animates exactly the chosen pictures."""
     ep, n = pending["ep"], len(pending["ep"]["scenes"])
     seeds = {j["name"]: j["seed"] for j in pending["jobs"]}
-    have = {i: [c for c in range(CANDIDATES) if os.path.exists(os.path.join(raw, f"p{i:02d}_{c}.png"))]
-            for i in range(n)}
-    if not all(have.values()):
-        return f"candidate pictures missing: {have}"
-    grid = Image.new("RGB", (CANDIDATES * 300, n * 520), "white")
-    for i in range(n):
-        for c in have[i]:
-            im = Image.open(os.path.join(raw, f"p{i:02d}_{c}.png")).convert("RGB").resize((300, 520))
-            grid.paste(im, (c * 300, i * 520))
-    buf = io.BytesIO()
-    grid.save(buf, "JPEG", quality=88)
-    wanted = "\n".join(f"Row {i + 1}: {named(s['image'])} | beat: {named(s['motion'])} | said: " +
-                       " / ".join(f"{ln['who']}: {ln['text']}" for ln in s["lines"])
-                       for i, s in enumerate(ep["scenes"]))
+    chosen = pending.setdefault("chosen", {})
+    last = pending.get("draws", 1) >= 3
+    story = "\n".join(f"{k + 1}. {named(s['image'])} SAID: " + " / ".join(f"{ln['who']}: {ln['text']}" for ln in s["lines"])
+                      for k, s in enumerate(ep["scenes"]))
 
     def check(d):
-        rows = d.get("rows") if isinstance(d, dict) else None
-        if not isinstance(rows, list) or {int(r["row"]) for r in rows} != set(range(1, n + 1)):
-            raise ValueError("a row is missing")
-    picks, notes = {i: have[i][0] for i in range(n)}, []
-    try:
-        d = gemini_json(PICKER.replace("COLS", str(CANDIDATES)).replace("SCENES", wanted)
-                        .replace("PEOPLE", ", ".join(SHORT_NAMES.values())), 0.3, check, tag="art director",
-                        images=[buf.getvalue()])
-        for r in d["rows"]:
-            i, c = int(r["row"]) - 1, int(r.get("pick") or 1) - 1
-            if c in have[i]:
-                picks[i] = c
-            if str(r.get("motion", "")).strip():
-                ep["scenes"][i]["motion"] = str(r["motion"]).strip()
-            notes.append([i, picks[i], r.get("score")])
-    except (Exception, SystemExit) as e:  # noqa: BLE001
-        log(f"art director skipped: {str(e)[:200]}")
-    pending.update(stage="clips", attempt=pending.get("attempt", 1) + 1, pushed_at=now().isoformat(), picks=notes,
-                   jobs=episode_jobs(ep, [seeds[f"p{i:02d}_{picks[i]}"] for i in range(n)]))
+        if not isinstance(d, dict) or not isinstance(d.get("scores"), list) or not d.get("motion"):
+            raise ValueError("incomplete verdict")
+        [float(x) for x in d["scores"]], int(d["pick"])
+    again = []
+    for i, s in enumerate(ep["scenes"]):
+        have = [c for c in range(CANDIDATES) if os.path.exists(os.path.join(raw, f"p{i:02d}_{c}.png"))]
+        if not have:
+            if str(i) in chosen:
+                continue
+            return f"candidate pictures missing for scene {i + 1}"
+        grid = Image.new("RGB", (len(have) * 480, 832), "white")
+        for k, c in enumerate(have):
+            grid.paste(Image.open(os.path.join(raw, f"p{i:02d}_{c}.png")).convert("RGB").resize((480, 832)), (k * 480, 0))
+        buf = io.BytesIO()
+        grid.save(buf, "JPEG", quality=90)
+        prompt = (PICKER.replace("COLS", str(len(have))).replace("STORY", story).replace("NUMBER", str(i + 1))
+                  .replace("WANTED", f"{named(s['image'])} | action: {named(s['motion'])}")
+                  .replace("PLACE", named(ep.get("place", ""))).replace("PEOPLE", ", ".join(SHORT_NAMES.values())))
+        try:
+            d = gemini_json(prompt, 0.2, check, tag=f"art director, scene {i + 1}", images=[buf.getvalue()])
+            k = max(0, min(len(have) - 1, int(d["pick"]) - 1))
+            score = float(d["scores"][k]) if k < len(d["scores"]) else 5.0
+        except (Exception, SystemExit) as e:  # noqa: BLE001
+            log(f"art director skipped scene {i + 1}: {str(e)[:200]}")
+            d, k, score = {}, 0, 7.0
+        log(f"scene {i + 1}: picture {have[k] + 1} scores {score}: {str(d.get('seen'))[:300]}")
+        old = chosen.get(str(i))
+        if old is None or score > old["score"]:
+            chosen[str(i)] = {"seed": seeds[f"p{i:02d}_{have[k]}"], "image": s["image"], "score": score,
+                              "motion": str(d.get("motion") or s["motion"]).strip()}
+        if chosen[str(i)]["score"] < 7 and not last:
+            again.append(i)
+            fix = str(d.get("fix", "")).strip()
+            if len(fix.split()) >= 15 and re.search(TOKENS, fix):
+                s["image"] = fix
+    pending.update(attempt=pending.get("attempt", 1) + 1, pushed_at=now().isoformat(),
+                   picks=[[i, chosen[str(i)]["score"]] for i in range(n)])
+    if again:
+        log(f"drawn again: scenes {[i + 1 for i in again]}")
+        pending.update(draws=pending.get("draws", 1) + 1,
+                       jobs=still_jobs(ep, random.randint(1, 10**6), scenes=again))
+        return None
+    if sum(1 for c in chosen.values() if c["score"] < 4) or sum(1 for c in chosen.values() if c["score"] < 7) > 1:
+        pending["retries"] = 1           # not worth animating: dropped, and the next tick writes a new episode
+        return f"pictures not good enough after {pending.get('draws', 1)} rounds: {pending['picks']}"
+    for i, s in enumerate(ep["scenes"]):
+        s.update(image=chosen[str(i)]["image"], motion=chosen[str(i)]["motion"])
+    pending.update(stage="clips", jobs=episode_jobs(ep, [chosen[str(i)]["seed"] for i in range(n)]))
     return None
 
 
@@ -858,7 +898,7 @@ def tick(force=False):
             problem = pick_stills(pending, raw)
             if problem is None:
                 store("pending.json", pending)
-                report(step="pictures chosen, now the motion", title=title, picks=pending["picks"])
+                report(step="pictures judged, next: " + pending["stage"], title=title, picks=pending["picks"])
                 return
         else:
             try:
