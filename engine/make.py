@@ -5,11 +5,12 @@ channel's own free Gemini key (writing and voices) and the owner's Kaggle GPU (p
     python engine/make.py start   start an episode now (for the first days or a manual extra one)
     python engine/make.py art     channel art (profile pictures and one-line banners), to choose by eye
 
-An episode: Gemini writes it (6 scenes, one of six series, never repeating earlier episodes) and leaves the GPU job
+An episode: Gemini writes it (6 scenes, one of six series, never repeating earlier episodes), a blind viewer checks it is understood, and it leaves the GPU job
 in pending.json on the public state branch -> the owner's GPU helper (Mizainsa/yt-auto, tools/lulu_gpu.py, hourly)
-runs it on Kaggle with engine/kernel_*.py: Z-Image-Turbo draws every still, Wan2.2-I2V moves it -> the helper puts
+runs it on Kaggle with engine/kernel_*.py, twice: first three candidate stills per scene (Z-Image-Turbo), from which
+Gemini picks the best and writes the motion for what is really in it; then Wan2.2-I2V moves the chosen stills -> the helper puts
 the pictures and clips on its public branch lulu-gpu -> the next hourly run here downloads them, Gemini TTS speaks
-the lines and ffmpeg builds the Short: each clip slowed to its lines, 32 fps, voices, big word captions. Nothing is
+the lines and ffmpeg builds the Short: only the clean part of each clip, a little faster, 32 fps, voices, big word captions. Nothing is
 lost while Kaggle is busy: the episode waits in pending.json until its pictures and clips are there.
 Files: LULU_STATE (state branch: history.json, pending.json), LULU_OUT (out branch: short.mp4, meta.json,
 sheet.jpg), ART_OUT (art mode).
@@ -40,7 +41,11 @@ SCENES = 6
 DAILY = int(os.environ.get("LULU_DAILY", "1"))        # episodes a day (free Kaggle GPU: 30 hours a week)
 START_HOUR = int(os.environ.get("LULU_START_HOUR", "15"))   # UTC hour the day's episode starts (18:00 Riyadh)
 CLIP_S = 81 / 16                # one animated shot: 81 frames at 16 fps
-MIN_SCENE_S = 2.8              # the shortest shot on screen
+MIN_SCENE_S = 1.9              # the shortest shot on screen
+LEAD, GAP, TAIL = 0.08, 0.12, 0.17     # silence before, between and after the lines of a shot (seconds)
+VOICE_SPEED = 1.08             # every line a touch livelier
+MOTION_SPEED = 1.35            # clips play up to this much faster: the motion model moves slowly
+CANDIDATES = 3                 # pictures drawn per scene; a vision agent picks the best one before it is animated
 GIVE_UP_HOURS = 30             # an episode whose GPU work has not come back by then is dropped
 SHORT_NAMES = {"LULU": "the little toddler girl", "MAX": "the boy", "MOM": "the mother", "DAD": "the father",
                "GRANDMA": "the grandmother", "BISCUIT": "the puppy", "BEEP": "the little white robot"}
@@ -128,13 +133,17 @@ words. No cryptic lines that only make sense to the writer.
 episodes (not "Lulu breaks something, Mom gasps" again). Vary who discovers what, where it happens and how it ends \
 (Lulu wins, Max gets blamed, Dad joins in, Grandma covers for her, the robot "helps"...). The jokes land for \
 PARENTS (their tired, loving point of view), not for small children.
-- Scene 1 is the hook: open on the funniest or most surprising moment (the mess is already there, or a grown-up \
-discovers something), so a viewer must keep watching to know how it happened. Scenes 2-5 tell how it happened and \
-escalate. Scene 6 is the punchline: the funniest picture of the episode together with its clearest funny line (a \
-reveal, a reversal or a callback to scene 1), so parents replay and comment.
+- Tell it strictly in the order it happens: NO flashbacks, never open on the ending. Scene 1 is the hook AND the \
+set-up: something is already going on, and a grown-up, Max or the narrator says in one plain sentence what the \
+situation is ("Grandma's lemon punch is super sour. Lulu wants some."). Scene 2: what Lulu wants or does. Scenes 3-4: \
+it goes wrong, then worse. Scene 5: someone finds out or falls for it. Scene 6 is the punchline: the funniest picture \
+together with its clearest funny line, so parents replay and comment.
+- One simple idea only: one want, one object, one twist. If the story turns on an object (a cup, a box, a remote), it \
+is big, easy to recognise, described with the same words and visible in every picture where it matters, and the line \
+spoken there names it.
 - Dialogue: short, natural, spoken American English. Each scene has 1 or 2 lines and at most 14 words in total, \
-so it is spoken in about 5 seconds. Speakers: lulu, max, mom, dad, grandma, beep, narrator. The narrator may speak at \
-most twice in the episode; the family does most of the talking. Lines must be easy for a voice actor: no stage \
+so it is spoken in under 4 seconds. Speakers: lulu, max, mom, dad, grandma, beep, narrator. The narrator may speak at \
+most twice in the episode (best in scene 1, to set up the story); the family does most of the talking. Lines must be easy for a voice actor: no stage \
 directions inside the text, no emojis, no sound words except simple ones like "Uh-oh!" or "Whoa!".
 - "image": the still picture: the place (keep ONE home location style for the whole episode and repeat its key \
 details in every scene so it looks the same), who is where, their expressions, the action frozen mid-moment, the \
@@ -161,7 +170,7 @@ ROOM_BRIEF = WRITER.split("How a Short is built:")[0].replace("You write ONE epi
 
 PITCHER = ROOM_BRIEF.replace("THE_PITCH", "") + """Your job: pitch 5 DIFFERENT episode ideas for this series. Each must \
 work as six 5-second shots in ONE place with a clear cause-and-effect story that a stranger understands from the \
-captions alone, open on a funny or surprising moment, escalate, and end on a twist parents want to replay and share. Make them clearly different from each other and from the earlier episodes.
+captions alone, is told in the order it happens (no flashback), escalate, and end on a twist parents want to replay and share. Make them clearly different from each other and from the earlier episodes.
 
 Return ONLY this JSON:
 {"pitches": [{"idea": "<the situation in one sentence>", "hook": "<the opening shot>",
@@ -183,13 +192,14 @@ JSON:
 EPISODE
 
 Check it and fix what is weak, keeping the same story and the same JSON shape:
-- Scene 1 must hook in the first second (the funniest or most surprising moment, already happening).
+- Scene 1 must hook in the first second and say plainly what the situation is. The story runs in the order it \
+happens: remove any flashback or opening on the ending.
 - Every line must sound like real people talking; Lulu speaks 1-4 toddler words; each scene has 1-2 lines and at \
 most 14 words in total; the narrator speaks at most twice.
 - The last scene must land a clear twist or punchline that makes parents replay, laugh and comment; when it fits, \
 end on a picture that flows naturally back into scene 1, so the Short loops.
 - Every "image" must use the character tokens exactly as given ({LULU}, {MAX}, {MOM}, {DAD}, {GRANDMA}, {BISCUIT}, \
-{BEEP}), keep one home location style in every scene, show at most 3 characters, and contain no text, signs or \
+{BEEP}), keep one home location style in every scene, show at most 2 characters, and contain no text, signs or \
 writing; every "motion" is one big, clearly visible body or face action at normal speed with a simple camera move; \
 no tiny hand work with small objects close to the camera; at most 2 characters per picture (3 only if needed), each \
 character exactly once (no twins, no duplicates).
@@ -214,6 +224,51 @@ def _need_pick(n):
         if not isinstance(d, dict) or not str(d.get("pick", "")).isdigit() or not 1 <= int(d["pick"]) <= n:
             raise ValueError("bad pick")
     return check
+
+
+VIEWER = """You are a parent scrolling YouTube Shorts with no information about this one. You see six quick shots, about \
+3 seconds each. For each shot, here is what is on screen and what is said:
+SHOTS
+
+Be a strict, distracted viewer. First retell the story in two sentences. Then score 1-10:
+clear = you understood at once who wanted what, what went wrong and why the ending is funny (any flashback, missing \
+link, unnamed thing or cryptic line costs points); funny = you would smile and watch it again.
+List every exact point that confused you and how to fix it.
+
+Return ONLY this JSON: {"story": "...", "clear": 1-10, "funny": 1-10, "problems": ["..."]}"""
+
+
+def _need_scores(d):
+    if not isinstance(d, dict):
+        raise ValueError("no scores")
+    float(d["clear"]), float(d["funny"])
+
+
+def blind_viewer(ep, notes):
+    """A viewer who knows nothing watches the script; what confused them is rewritten, at most three times."""
+    best, best_score = ep, -1.0
+    for turn in range(4):
+        shots = "\n".join(f"{k + 1}. ON SCREEN: {named(sc['image'])} | MOVES: {named(sc['motion'])} | SAID: " +
+                          " / ".join(f"{ln['who']}: {named(ln['text'])}" for ln in sc["lines"])
+                          for k, sc in enumerate(ep["scenes"]))
+        try:
+            v = gemini_json(VIEWER.replace("SHOTS", shots), 0.2, _need_scores, tag="blind viewer")
+            score = float(v["clear"]) * 2 + float(v["funny"])
+            log(f"blind viewer: clear {v['clear']}, funny {v['funny']}: {v.get('problems')}")
+            notes.setdefault("viewer", []).append([v["clear"], v["funny"]])
+            if score > best_score:
+                best, best_score = ep, score
+            if (float(v["clear"]) >= 9 and float(v["funny"]) >= 7) or turn == 3:
+                break
+            ep = gemini_json(DOCTOR.replace("EPISODE", json.dumps(ep, ensure_ascii=False)) +
+                             "\n\nA first-time viewer retold it as: " + str(v.get("story")) +
+                             "\nand was confused by these points; fix every one, simplify the story if needed:\n- " +
+                             "\n- ".join(map(str, v.get("problems") or ["make it clearer and funnier"])),
+                             0.6, validate_episode, tag="rewrite")
+        except Exception as e:  # noqa: BLE001
+            log(f"blind viewer stopped: {str(e)[:200]}")
+            break
+    return best
 
 
 def writers_room(base):
@@ -241,7 +296,7 @@ def writers_room(base):
     except Exception as e:  # noqa: BLE001
         log(f"writers' room: script doctor skipped: {str(e)[:200]}")
         notes["doctor"] = "skipped"
-    return clean_words(ep), notes
+    return clean_words(blind_viewer(ep, notes)), notes
 
 
 NAMES = {"LULU": "Lulu", "MAX": "Max", "MOM": "Mom", "DAD": "Dad", "GRANDMA": "Grandma", "BISCUIT": "Biscuit",
@@ -376,18 +431,81 @@ def gpu_result(pending, dst):
     return "done", man
 
 
-def episode_jobs(ep, seed):
-    jobs = []
-    for i, s in enumerate(ep["scenes"]):
-        jobs.append({"name": f"s{i:02d}", "i": i, "w": IMG_W, "h": IMG_H, "seed": seed + i,
-                     "image": STYLE + expand(s["image"]) + ". Each character appears only once in the picture (no "
-                     "twins, no duplicates, no reflections of people), natural hands with five fingers. No text, no "
-                     "letters, no watermark.",
-                     "motion": re.sub(r"\s*\b(in )?slow[- ]motion\b", "", expand(s["motion"], short=True))
-                     + ". Pixar-style 3D animation, lively expressive "
-                     "acting, clear visible movement at normal speed, the same characters with the same faces and "
-                     "clothes, the same room, no text"})
-    return jobs
+def picture_prompt(s):
+    return (STYLE + expand(s["image"]) + ". Each character appears only once in the picture (no twins, no duplicates, "
+            "no reflections of people), natural hands with five fingers. No text, no letters, no watermark.")
+
+
+def still_jobs(ep, seed):
+    """First GPU round: a few candidate pictures per scene, no motion."""
+    return [{"name": f"p{i:02d}_{c}", "w": IMG_W, "h": IMG_H, "seed": seed + 100 * c + i, "image": picture_prompt(s)}
+            for i, s in enumerate(ep["scenes"]) for c in range(CANDIDATES)]
+
+
+def episode_jobs(ep, seeds):
+    """Second GPU round: the chosen picture of each scene (same prompt and seed = same picture) and its motion."""
+    return [{"name": f"s{i:02d}", "i": i, "w": IMG_W, "h": IMG_H, "seed": seeds[i], "image": picture_prompt(s),
+             "motion": re.sub(r"\s*\b(in )?slow[- ]motion\b", "", expand(s["motion"], short=True))
+             + ". Fast, energetic, exaggerated cartoon acting with big clear movement from the very first frame, "
+             "Pixar-style 3D animation, the same characters with the same faces and clothes, everything they hold "
+             "stays in their hands, the same room, no text"}
+            for i, s in enumerate(ep["scenes"])]
+
+
+PICKER = """You are the art director of a 3D Pixar-style animated family comedy. The image is a grid: each row is one \
+scene of the story, in order; its COLS pictures (1 = left) are candidates for that scene. The scenes:
+SCENES
+
+For each row pick the candidate that best shows what the scene needs: the right people, each exactly once and whole \
+(no fused bodies, no head on another body, no extra limbs), the important object clearly visible, the emotion readable, \
+the same characters and place as the other rows. Then write "motion" for the picture you picked, from what is REALLY in \
+it: one sentence, one big fast body or face action that can start at once from that pose and tells this scene's beat, \
+plus a simple camera move. Never use an object that is not in the picture. Call the people: PEOPLE.
+"score" is 1-10 for how well the picked picture shows the scene.
+
+Return ONLY this JSON: {"rows": [{"row": 1, "pick": 1, "score": 8, "motion": "..."}]}"""
+
+
+def pick_stills(pending, raw):
+    """The art director chooses each scene's picture; the second GPU round then animates exactly those."""
+    ep, n = pending["ep"], len(pending["ep"]["scenes"])
+    seeds = {j["name"]: j["seed"] for j in pending["jobs"]}
+    have = {i: [c for c in range(CANDIDATES) if os.path.exists(os.path.join(raw, f"p{i:02d}_{c}.png"))]
+            for i in range(n)}
+    if not all(have.values()):
+        return f"candidate pictures missing: {have}"
+    grid = Image.new("RGB", (CANDIDATES * 300, n * 520), "white")
+    for i in range(n):
+        for c in have[i]:
+            im = Image.open(os.path.join(raw, f"p{i:02d}_{c}.png")).convert("RGB").resize((300, 520))
+            grid.paste(im, (c * 300, i * 520))
+    buf = io.BytesIO()
+    grid.save(buf, "JPEG", quality=88)
+    wanted = "\n".join(f"Row {i + 1}: {named(s['image'])} | beat: {named(s['motion'])} | said: " +
+                       " / ".join(f"{ln['who']}: {ln['text']}" for ln in s["lines"])
+                       for i, s in enumerate(ep["scenes"]))
+
+    def check(d):
+        rows = d.get("rows") if isinstance(d, dict) else None
+        if not isinstance(rows, list) or {int(r["row"]) for r in rows} != set(range(1, n + 1)):
+            raise ValueError("a row is missing")
+    picks, notes = {i: have[i][0] for i in range(n)}, []
+    try:
+        d = gemini_json(PICKER.replace("COLS", str(CANDIDATES)).replace("SCENES", wanted)
+                        .replace("PEOPLE", ", ".join(SHORT_NAMES.values())), 0.3, check, tag="art director",
+                        images=[buf.getvalue()])
+        for r in d["rows"]:
+            i, c = int(r["row"]) - 1, int(r.get("pick") or 1) - 1
+            if c in have[i]:
+                picks[i] = c
+            if str(r.get("motion", "")).strip():
+                ep["scenes"][i]["motion"] = str(r["motion"]).strip()
+            notes.append([i, picks[i], r.get("score")])
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        log(f"art director skipped: {str(e)[:200]}")
+    pending.update(stage="clips", attempt=pending.get("attempt", 1) + 1, pushed_at=now().isoformat(), picks=notes,
+                   jobs=episode_jobs(ep, [seeds[f"p{i:02d}_{picks[i]}"] for i in range(n)]))
+    return None
 
 
 # ------------------------------------------------------------------ sound and pictures
@@ -424,28 +542,48 @@ def ass_text(s):
     return s.replace("\\", "").replace("{", "(").replace("}", ")").upper()
 
 
-def scene_video(i, src_kind, src, dur, dst):
-    """One scene of exactly `dur` seconds at 1080x1920, 32 fps, no sound."""
+def scene_video(src_kind, src, dur, dst, span=None):
+    """One scene of exactly `dur` seconds at 1080x1920, 32 fps, no sound. A clip plays only its clean part `span`
+    (seconds), up to MOTION_SPEED faster; when that is shorter than the line it runs back again, never freezes."""
+    fit = "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920"
     if src_kind == "clip":
-        n = float(sh(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
-                      "stream=nb_read_packets", "-of", "csv=p=0", src]).strip() or 81)
-        length = n / 16.0
-        f = 1.0                                   # never slowed down: slow motion looked sluggish
-        pad = max(0.0, dur - length * f) + 0.2
-        vf = (f"setpts={f:.4f}*PTS,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-              f"crop=1080:1920,minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
-              f"tpad=stop_mode=clone:stop_duration={pad:.2f},trim=duration={dur:.3f},setpts=PTS-STARTPTS,"
-              "format=yuv420p")
-        sh(["ffmpeg", "-y", "-v", "error", "-i", src, "-vf", vf, "-an", "-r", str(FPS), "-c:v", "libx264",
-            "-preset", "medium", "-crf", "16", dst], timeout=2400)
-    else:      # no clip came back: a slow push-in on the still
+        a, b = span
+        speed = min(MOTION_SPEED, max(1.0, (b - a) / dur))
+        one = (b - a) / speed
+        legs = max(1, int(np.ceil((dur + 0.05) / one)))
+        graph = (f"[0:v]trim={a:.3f}:{b:.3f},setpts=(PTS-STARTPTS)/{speed:.4f},{fit},"
+                 f"minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,format=yuv420p")
+        if legs > 1:
+            graph += f",split={legs}" + "".join(f"[l{k}]" for k in range(legs)) + ";"
+            graph += "".join(f"[l{k}]{'reverse,' if k % 2 else ''}setpts=PTS-STARTPTS[m{k}];" for k in range(legs))
+            graph += "".join(f"[m{k}]" for k in range(legs)) + f"concat=n={legs}:v=1:a=0"
+        graph += f",tpad=stop_mode=clone:stop_duration=0.3,trim=duration={dur:.3f},setpts=PTS-STARTPTS[v]"
+        sh(["ffmpeg", "-y", "-v", "error", "-i", src, "-filter_complex", graph, "-map", "[v]", "-an", "-r", str(FPS),
+            "-c:v", "libx264", "-preset", "medium", "-crf", "16", dst], timeout=2400)
+    else:      # no usable clip: a quick punch-in on the still
         frames = int(round(dur * FPS))
-        vf = (f"scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,zoompan=z='min(1+0.0009*on,1.12)':"
-              f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s=1080x1920:fps={FPS},format=yuv420p")
+        vf = (f"scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,"
+              f"zoompan=z='1+0.22*(1-pow(1-min(on/{max(1, frames - 1)},1),3))':"
+              f"x='iw/2-(iw/zoom/2)':y='ih*0.42-(ih/zoom*0.42)':d={frames}:s=1080x1920:fps={FPS},format=yuv420p")
         sh(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", src, "-vf", vf, "-frames:v", str(frames),
             "-c:v", "libx264", "-preset", "medium", "-crf", "16", dst], timeout=1200)
 
 
+def caption_chunks(text, most=4):
+    """Short captions that never run across a sentence end and never leave one lost word behind."""
+    out = []
+    for part in re.findall(r"[^.!?]+[.!?]*[\"']*", str(text)):
+        words = part.split()
+        if not words:
+            continue
+        n = -(-len(words) // most)
+        size, extra = divmod(len(words), n)
+        at = 0
+        for k in range(n):
+            step = size + (1 if k < extra else 0)
+            out.append(words[at:at + step])
+            at += step
+    return out
 
 
 def start_episode(history, dry=False):
@@ -464,8 +602,8 @@ def start_episode(history, dry=False):
     if dry:      # mode "write": the writers' room only, nothing queued
         report(step="dry run", series=series["name"], episode=number, room=room, episode_json=ep, timely=facts)
         return
-    jobs = episode_jobs(ep, random.randint(1, 10**6))
-    pending = {"kind": "episode", "id": uuid.uuid4().hex[:12], "attempt": 1, "series": series["key"],
+    jobs = still_jobs(ep, random.randint(1, 10**6))
+    pending = {"kind": "episode", "stage": "stills", "id": uuid.uuid4().hex[:12], "attempt": 1, "series": series["key"],
                "series_name": series["name"], "episode": number, "ep": ep, "jobs": jobs,
                "timely_soon": [(d, w) for d, w in facts.get("soon", []) if d <= str(now().date() + datetime.timedelta(days=4))],
                "pushed_at": now().isoformat()}
@@ -475,48 +613,48 @@ def start_episode(history, dry=False):
 
 
 REVIEWER = """You are the picture reviewer of a 3D Pixar-style animated family comedy channel. The image shows \
-SCENE_COUNT animated shots, one per row, each as 4 frames from start (left) to end (right). What each shot should \
+SCENE_COUNT animated shots, one per row, each as 8 numbered-in-order frames from start (1, left) to end (8, right). What each shot should \
 show:
 SCENES
 
-For each row, decide whether the shot is good enough to publish. Reject a shot ONLY for clear, visible defects: \
-melting or distorted faces, extra or missing limbs, fingers or eyes, a character turning into another one or \
-changing look between frames, bodies merging with objects or each other, flickering garbage, frozen noise, text or \
-watermarks, or anything creepy. Small imperfections and simple motion are fine.
+For each row give the longest run of consecutive frames that is clean enough to publish. A frame is broken ONLY for \
+clear, visible defects: melting or distorted faces, extra or missing limbs, fingers or eyes, a character turning into \
+another one, bodies merging, an object vanishing or changing into another, noise, text, or anything creepy. Small \
+imperfections and simple motion are fine. All clean: from 1, to 8. Nothing usable: from 0, to 0.
 
-Return ONLY this JSON: {"shots": [{"row": 1, "ok": true, "problem": ""}]}"""
+Return ONLY this JSON: {"shots": [{"row": 1, "from": 1, "to": 8, "problem": ""}]}"""
 
 
 def review_clips(ep, raw):
-    """The picture reviewer: a vision agent that sends broken animated shots back to their still picture."""
-    rows, names = [], []
+    """The picture reviewer: a vision agent that finds the clean part of every animated shot.
+    Returns {scene: (start, end) in seconds, or None when nothing is usable} and its notes."""
+    rows, names, lengths = [], [], {}
+    marks = [(k + 0.5) / 8 for k in range(8)]
     for i in range(len(ep["scenes"])):
         src = next((os.path.join(raw, f"{p}_{i:02d}.mp4") for p in ("up", "clip")
                     if os.path.exists(os.path.join(raw, f"{p}_{i:02d}.mp4"))), None)
         if not src:
             continue
+        lengths[i] = float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src]))
         try:
-            length = float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src]))
-            frames = []
-            for f in (0.08, 0.36, 0.64, 0.92):
-                jpg = os.path.join(WORK, f"rev_{i:02d}_{int(f * 100)}.jpg")
-                sh(["ffmpeg", "-y", "-v", "error", "-ss", f"{length * f:.2f}", "-i", src, "-frames:v", "1",
-                    "-vf", "scale=240:-2", jpg])
-                frames.append(Image.open(jpg).convert("RGB").resize((240, 426)))
-            row = Image.new("RGB", (4 * 240, 426), "white")
-            for k, fr in enumerate(frames):
-                row.paste(fr, (k * 240, 0))
+            row = Image.new("RGB", (8 * 200, 356), "white")
+            for k, f in enumerate(marks):
+                jpg = os.path.join(WORK, f"rev_{i:02d}_{k}.jpg")
+                sh(["ffmpeg", "-y", "-v", "error", "-ss", f"{lengths[i] * f:.2f}", "-i", src, "-frames:v", "1",
+                    "-vf", "scale=200:-2", jpg])
+                row.paste(Image.open(jpg).convert("RGB").resize((200, 356)), (k * 200, 0))
             rows.append(row)
             names.append(i)
         except Exception as e:  # noqa: BLE001
             log(f"reviewer: scene {i}: {str(e)[:160]}")
+    spans = {i: (0.0, n) for i, n in lengths.items()}
     if not rows:
-        return set(), {}
-    sheet = Image.new("RGB", (960, 426 * len(rows)), "white")
+        return spans, {}
+    sheet = Image.new("RGB", (1600, 356 * len(rows)), "white")
     for k, row in enumerate(rows):
-        sheet.paste(row, (0, k * 426))
+        sheet.paste(row, (0, k * 356))
     buf = io.BytesIO()
-    sheet.save(buf, "JPEG", quality=85)
+    sheet.save(buf, "JPEG", quality=88)
     wanted = "\n".join(f"Row {k + 1}: {named(ep['scenes'][i]['image'])[:300]} | motion: "
                        f"{named(ep['scenes'][i]['motion'])[:160]}" for k, i in enumerate(names))
 
@@ -528,21 +666,23 @@ def review_clips(ep, raw):
                               tag="picture reviewer", images=[buf.getvalue()])
     except (Exception, SystemExit) as e:  # noqa: BLE001
         log(f"reviewer skipped: {str(e)[:200]}")
-        return set(), {"reviewer": "skipped"}
-    bad, notes = set(), {}
+        return spans, {"reviewer": "skipped"}
+    notes = {}
     for shot in verdict["shots"]:
         try:
-            k = int(shot.get("row")) - 1
+            k, a, b = int(shot.get("row")) - 1, int(shot.get("from")), int(shot.get("to"))
         except (TypeError, ValueError):
             continue
-        if 0 <= k < len(names) and shot.get("ok") is False:
-            bad.add(names[k])
-            notes[names[k]] = str(shot.get("problem", ""))[:200]
-    if len(names) - len(bad) < 3:     # the reviewer never takes away almost all of the motion
-        keep = sorted(bad)[:max(0, 3 - (len(names) - len(bad)))]
-        bad -= set(keep)
-    log(f"reviewer: sent back to stills {sorted(bad)}: {notes}")
-    return bad, notes
+        if not 0 <= k < len(names) or (a <= 1 and b >= 8):
+            continue
+        i = names[k]
+        n = lengths[i]
+        spans[i] = None
+        if 1 <= a < b <= 8:      # stay between the frames that were seen to be clean
+            spans[i] = (0.0 if a == 1 else marks[a - 1] * n, n if b == 8 else marks[b - 1] * n)
+        notes[i] = f"frames {a}-{b}: {str(shot.get('problem', ''))[:200]}"
+    log(f"reviewer: {spans}: {notes}")
+    return spans, notes
 
 
 def finish_episode(pending, raw, done, history):
@@ -565,53 +705,44 @@ def finish_episode(pending, raw, done, history):
             v, style = VOICES[ln["who"]]
             voice_used[ln["who"]] = say(ln["text"].strip(), v, style, os.path.join(WORK, f"line_{i:02d}_{k}.wav"),
                                         VOICE_FALLBACK.get(v))
-    rejected, review_notes = review_clips(ep, raw)
+    clean, review_notes = review_clips(ep, raw)
+    if sum(1 for v in clean.values() if v) < 4 and pending.get("retries", 0) < 1:
+        return f"too few clean moving scenes: {review_notes}"
     font_dir = os.path.join(WORK, "fonts")         # Luckiest Guy (Apache-2.0, Google Fonts), kept in engine/
     os.makedirs(font_dir, exist_ok=True)
     shutil.copy(os.path.join(HERE, "LuckiestGuy-Regular.ttf"), font_dir)
 
     audio, events, scene_files, t0, used = [], [], [], 0.0, {}
     for i, s in enumerate(ep["scenes"]):
-        parts, cur, spans = [np.zeros(int(0.25 * 24000), np.float32)], 0.25, []
+        src = next((os.path.join(raw, f"{p}_{i:02d}.mp4") for p in ("up", "clip")
+                    if os.path.exists(os.path.join(raw, f"{p}_{i:02d}.mp4"))), None)
+        if not clean.get(i):
+            src = None
+        parts, cur, spans = [np.zeros(int(LEAD * 24000), np.float32)], LEAD, []
         for k, ln in enumerate(s["lines"]):
-            x = wav_read(os.path.join(WORK, f"line_{i:02d}_{k}.wav"))
+            w = os.path.join(WORK, f"line_{i:02d}_{k}.wav")
+            sh(["ffmpeg", "-y", "-v", "error", "-i", w, "-filter:a", f"atempo={VOICE_SPEED}", "-ar", "24000", "-ac", "1",
+                w + ".fast.wav"])
+            x = wav_read(w + ".fast.wav")
             spans.append((cur, cur + len(x) / 24000, ln))
             parts.append(x)
             cur += len(x) / 24000
             if k + 1 < len(s["lines"]):
-                parts.append(np.zeros(int(0.22 * 24000), np.float32))
-                cur += 0.22
-        src = next((os.path.join(raw, f"{p}_{i:02d}.mp4") for p in ("up", "clip")
-                    if os.path.exists(os.path.join(raw, f"{p}_{i:02d}.mp4"))), None)
-        if i in rejected:
-            src = None
-        if src and cur + 0.35 > CLIP_S:          # a long line: speak a little faster instead of freezing the picture
-            speed = min((cur + 0.35) / CLIP_S, 1.15)
-            parts, cur, spans = [np.zeros(int(0.25 * 24000), np.float32)], 0.25, []
-            for k, ln in enumerate(s["lines"]):
-                w = os.path.join(WORK, f"line_{i:02d}_{k}.wav")
-                sh(["ffmpeg", "-y", "-v", "error", "-i", w, "-filter:a", f"atempo={speed:.3f}", "-ar", "24000",
-                    "-ac", "1", w + ".fast.wav"])
-                x = wav_read(w + ".fast.wav")
-                spans.append((cur, cur + len(x) / 24000, ln))
-                parts.append(x)
-                cur += len(x) / 24000
-                if k + 1 < len(s["lines"]):
-                    parts.append(np.zeros(int(0.18 * 24000), np.float32))
-                    cur += 0.18
-        dur = max(cur + 0.35, MIN_SCENE_S)        # cut when the line ends: a snappier pace than fixed 5 s shots
+                parts.append(np.zeros(int(GAP * 24000), np.float32))
+                cur += GAP
+        dur = round(max(cur + TAIL, MIN_SCENE_S) * FPS) / FPS     # cut right after the line, on a whole frame
         a = np.concatenate(parts)
-        audio.append(np.concatenate([a, np.zeros(int(dur * 24000) - len(a), np.float32)]))
+        audio.append(np.concatenate([a, np.zeros(max(0, int(dur * 24000) - len(a)), np.float32)]))
         for st, en, ln in spans:
             words = str(ln["text"]).split()
-            chunks = [words[j:j + 4] for j in range(0, len(words), 4)]
+            chunks = caption_chunks(ln["text"])
             per, c0 = (en - st) / max(1, len(words)), st
             for ch in chunks:
                 c1 = c0 + per * len(ch)
                 events.append((t0 + c0, t0 + c1 + (0.25 if ch is chunks[-1] else 0.0), ln["who"], " ".join(ch)))
                 c0 = c1
         dst = os.path.join(WORK, f"scene_{i:02d}.mp4")
-        scene_video(i, "clip" if src else "still", src or stills[i], dur, dst)
+        scene_video("clip" if src else "still", src or stills[i], dur, dst, clean.get(i))
         used[i] = "motion" if src else "still"
         scene_files.append(dst)
         t0 += dur
@@ -658,7 +789,7 @@ def finish_episode(pending, raw, done, history):
     store("history.json", history)
     store("pending.json", None)
     report(step="made", title=meta["title"], seconds=meta["seconds"], scenes=used, voices=voice_used,
-           kaggle_secs=done.get("secs"), review=review_notes)
+           kaggle_secs=done.get("secs"), review=review_notes, picks=pending.get("picks"))
     return None
 
 
@@ -710,15 +841,25 @@ def tick(force=False):
             store("pending.json", None)
             report(step="art ready", files=sorted(os.listdir(ART_OUT)))
             return
-        try:
-            problem = finish_episode(pending, raw, {"secs": man.get("secs"), "failed": man.get("failed")}, history)
-        except Exception as e:  # noqa: BLE001 — a crash must never keep an episode stuck: retry once, then drop
-            log(traceback.format_exc()[-3000:])
-            problem = f"assembly failed: {type(e).__name__}: {str(e)[:300]}"
+        if pending.get("stage") == "stills":
+            problem = pick_stills(pending, raw)
+            if problem is None:
+                store("pending.json", pending)
+                report(step="pictures chosen, now the motion", title=title, picks=pending["picks"])
+                return
+        else:
+            try:
+                problem = finish_episode(pending, raw, {"secs": man.get("secs"), "failed": man.get("failed")}, history)
+            except Exception as e:  # noqa: BLE001 — a crash must never keep an episode stuck: retry once, then drop
+                log(traceback.format_exc()[-3000:])
+                problem = f"assembly failed: {type(e).__name__}: {str(e)[:300]}"
         if problem is None:
             return
-        if pending.get("attempt", 1) < 2:          # once more with the same episode
-            pending.update(attempt=pending.get("attempt", 1) + 1, pushed_at=now().isoformat(), last_problem=problem)
+        if pending.get("retries", 0) < 1:          # once more with the same episode, other seeds
+            for j in pending["jobs"]:
+                j["mseed"] = j.get("mseed", 0) + 1000
+            pending.update(attempt=pending.get("attempt", 1) + 1, retries=pending.get("retries", 0) + 1,
+                           pushed_at=now().isoformat(), last_problem=problem)
             store("pending.json", pending)
             report(step="asked the GPU again", problem=problem, title=title)
         else:

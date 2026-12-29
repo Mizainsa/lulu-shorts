@@ -138,7 +138,7 @@ def clip(i):
         try:
             out = pipe(image=src.resize((wid, hgt), Image.LANCZOS), prompt_embeds=emb, height=hgt, width=wid,
                        num_frames=frames, guidance_scale=1.0, guidance_scale_2=1.0, num_inference_steps=4,
-                       generator=torch.Generator("cuda:0").manual_seed(4242 + i), output_type="np").frames[0]
+                       generator=torch.Generator("cuda:0").manual_seed(4242 + i + job.get("mseed", 0)), output_type="np").frames[0]
             if np.isnan(out).any() or float(np.nanmean(out)) < 0.05:
                 raise RuntimeError("blank or broken frames")
             res["made_s"] = round(time.time() - t)
