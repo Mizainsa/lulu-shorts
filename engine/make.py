@@ -145,7 +145,7 @@ spoken there names it.
 so it is spoken in under 4 seconds. Speakers: lulu, max, mom, dad, grandma, beep, narrator. The narrator may speak at \
 most twice in the episode (best in scene 1, to set up the story); the family does most of the talking. Lines must be easy for a voice actor: no stage \
 directions inside the text, no emojis, no sound words except simple ones like "Uh-oh!" or "Whoa!".
-- "image": the still picture: the place (keep ONE home location style for the whole episode and repeat its key \
+- "image": the still picture, 35-60 words: the place (keep ONE home location style for the whole episode and repeat its key \
 details in every scene so it looks the same), who is where, their expressions, the action frozen mid-moment, the \
 camera (eye level, medium or medium-close shot), warm light. Use the tokens for the people. No text, signs or \
 screens with writing in the picture.
@@ -207,6 +207,7 @@ character exactly once (no twins, no duplicates).
 and why the end is funny. Every scene must follow from the one before and happen in the same place as scene 1. \
 Rewrite cryptic or disconnected lines; let Mom, Dad, Max or Grandma say the clear sentence and keep Lulu's lines \
 short and cute.
+- Every "image" stays 35-60 words and repeats the same description of the place and of the important object.
 - Nothing unsafe for a child, no brands, no real people, nothing scary or mean.
 - Title of 4-7 words with one emoji; description of two short sentences plus a question; 8-12 lowercase tags; one \
 warm first comment question.
@@ -245,9 +246,10 @@ def _need_scores(d):
 
 
 def blind_viewer(ep, notes):
-    """A viewer who knows nothing watches the script; what confused them is rewritten, at most three times."""
+    """A viewer who knows nothing watches the script; what confused them is rewritten, at most twice.
+    Returns (episode, score); the score is clear * 2 + funny."""
     best, best_score = ep, -1.0
-    for turn in range(4):
+    for turn in range(3):
         shots = "\n".join(f"{k + 1}. ON SCREEN: {named(sc['image'])} | MOVES: {named(sc['motion'])} | SAID: " +
                           " / ".join(f"{ln['who']}: {named(ln['text'])}" for ln in sc["lines"])
                           for k, sc in enumerate(ep["scenes"]))
@@ -258,7 +260,7 @@ def blind_viewer(ep, notes):
             notes.setdefault("viewer", []).append([v["clear"], v["funny"]])
             if score > best_score:
                 best, best_score = ep, score
-            if (float(v["clear"]) >= 9 and float(v["funny"]) >= 7) or turn == 3:
+            if (float(v["clear"]) >= 9 and float(v["funny"]) >= 7) or turn == 2:
                 break
             ep = gemini_json(DOCTOR.replace("EPISODE", json.dumps(ep, ensure_ascii=False)) +
                              "\n\nA first-time viewer retold it as: " + str(v.get("story")) +
@@ -268,35 +270,44 @@ def blind_viewer(ep, notes):
         except Exception as e:  # noqa: BLE001
             log(f"blind viewer stopped: {str(e)[:200]}")
             break
-    return best
+    return best, best_score
 
 
 def writers_room(base):
-    """Pitcher -> showrunner -> writer -> script doctor. Each extra step falls back to the plain writer."""
-    notes = {}
+    """Pitcher -> showrunner -> writer -> blind viewer and script doctor, for up to three pitches; the clearest wins."""
+    notes, plans = {}, []
     try:
         pitches = gemini_json(base(PITCHER), 1.0, _need_pitches, tag="pitches")["pitches"][:5]
         listed = "\n".join(f"{i + 1}. {p.get('idea')} | hook: {p.get('hook')} | twist: {p.get('twist')} | why: "
                            f"{p.get('why_parents_laugh')}" for i, p in enumerate(pitches))
         choice = gemini_json(base(SHOWRUNNER).replace("PITCHES", listed), 0.4, _need_pick(len(pitches)),
                              tag="showrunner")
-        chosen = pitches[int(choice["pick"]) - 1]
-        notes = {"pitches": pitches, "pick": int(choice["pick"]), "notes": choice.get("notes", [])}
-        pitch_text = ("Write THIS pitch, chosen by the showrunner: " + json.dumps(chosen, ensure_ascii=False) +
-                      "\nShowrunner's notes: " + " / ".join(map(str, choice.get("notes", []))))
+        first = int(choice["pick"]) - 1
+        notes = {"pitches": pitches, "pick": first + 1, "notes": choice.get("notes", [])}
+        plans.append("Write THIS pitch, chosen by the showrunner: " + json.dumps(pitches[first], ensure_ascii=False) +
+                     "\nShowrunner's notes: " + " / ".join(map(str, choice.get("notes", []))))
+        plans += ["Write THIS pitch: " + json.dumps(p, ensure_ascii=False)
+                  for k, p in enumerate(pitches) if k != first]
     except Exception as e:  # noqa: BLE001
         log(f"writers' room: pitching skipped: {str(e)[:200]}")
-        pitch_text = "Invent the situation yourself."
-    ep = gemini_json(base(WRITER).replace("THE_PITCH", pitch_text), 0.9, validate_episode, tag="episode")
-    try:
-        fixed = gemini_json(DOCTOR.replace("EPISODE", json.dumps(ep, ensure_ascii=False)), 0.5, validate_episode,
-                            tag="script doctor")
-        notes["doctor"] = "applied"
-        ep = fixed
-    except Exception as e:  # noqa: BLE001
-        log(f"writers' room: script doctor skipped: {str(e)[:200]}")
-        notes["doctor"] = "skipped"
-    return clean_words(blind_viewer(ep, notes)), notes
+        plans = plans or ["Invent the situation yourself."]
+    best, best_score = None, -2.0
+    for plan in plans[:3]:          # a weak story is not patched for ever: the next pitch gets its chance
+        try:
+            ep = gemini_json(base(WRITER).replace("THE_PITCH", plan), 0.9, validate_episode, tag="episode")
+        except Exception as e:  # noqa: BLE001
+            if best is None and plan is plans[:3][-1]:
+                raise
+            log(f"writers' room: a pitch could not be written: {str(e)[:200]}")
+            continue
+        ep, score = blind_viewer(ep, notes)
+        if score > best_score:
+            best, best_score = ep, score
+        if best_score >= 24:
+            break
+    notes["score"] = best_score
+    log(f"writers' room: story score {best_score} of 30")
+    return clean_words(best), notes
 
 
 NAMES = {"LULU": "Lulu", "MAX": "Max", "MOM": "Mom", "DAD": "Dad", "GRANDMA": "Grandma", "BISCUIT": "Biscuit",
@@ -328,6 +339,8 @@ def validate_episode(ep):
     for k, s in enumerate(sc):
         if not s.get("image") or not s.get("motion"):
             raise ValueError(f"scene {k + 1}: image or motion missing")
+        if len(s["image"].split()) < 22:
+            raise ValueError(f"scene {k + 1}: the image needs 35-60 words (place, people, object, camera)")
         if not re.search(TOKENS, s["image"]):
             raise ValueError(f"scene {k + 1}: no character token in the image")
         lines = s.get("lines") or []
