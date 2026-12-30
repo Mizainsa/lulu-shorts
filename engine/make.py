@@ -552,7 +552,8 @@ def pick_stills(pending, raw):
         pending.update(draws=pending.get("draws", 1) + 1,
                        jobs=still_jobs(ep, random.randint(1, 10**6), scenes=again))
         return None
-    if sum(1 for c in chosen.values() if c["score"] < 4) or sum(1 for c in chosen.values() if c["score"] < 7) > 1:
+    weak = sorted(c["score"] for c in chosen.values())
+    if weak[0] < 4 or weak[2] < 6:       # only a wrong picture, or half an episode of poor ones, stops it
         pending["retries"] = 1           # not worth animating: dropped, and the next tick writes a new episode
         return f"pictures not good enough after {pending.get('draws', 1)} rounds: {pending['picks']}"
     for i, s in enumerate(ep["scenes"]):
@@ -867,6 +868,11 @@ def hashtags(series_key, soon):
     return list(dict.fromkeys(tags))[:5]
 
 
+def episode_done():
+    if os.path.exists(os.path.join(STATE, "redo.json")):
+        store("redo.json", None)
+
+
 def made_today(history):
     today = now().date().isoformat()
     return sum(1 for h in history if str(h.get("made_at", "")).startswith(today))
@@ -907,6 +913,7 @@ def tick(force=False):
                 log(traceback.format_exc()[-3000:])
                 problem = f"assembly failed: {type(e).__name__}: {str(e)[:300]}"
         if problem is None:
+            episode_done()
             return
         if pending.get("retries", 0) < 1:          # once more with the same episode, other seeds
             for j in pending["jobs"]:
@@ -917,9 +924,13 @@ def tick(force=False):
             report(step="asked the GPU again", problem=problem, title=title)
         else:
             store("pending.json", None)
-            report(step="dropped", problem=problem, title=title)
+            store("redo.json", {"tries": load("redo.json", {"tries": 0})["tries"] + 1})
+            report(step="dropped, a new episode starts with the next tick", problem=problem, title=title)
         return
-    if force or (made_today(history) < DAILY and now().hour >= START_HOUR):
+    redo = load("redo.json", {"tries": 0})["tries"]
+    if redo > 2:                     # three episodes dropped in a row: wait for the normal hour, save GPU time
+        redo = 0
+    if force or redo or (made_today(history) < DAILY and now().hour >= START_HOUR):
         start_episode(history)
     else:
         report(step="idle", made_today=made_today(history))

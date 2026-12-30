@@ -43,7 +43,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/state" "$RUNNER_TEMP/prev-state"
           if git fetch -q --depth 1 origin state 2>/dev/null; then
-            for f in history.json pending.json; do
+            for f in history.json pending.json redo.json; do
               git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/state/$f" 2>/dev/null || rm -f "$RUNNER_TEMP/state/$f"
             done
           fi
