@@ -1,0 +1,47 @@
+{
+ "step": "made",
+ "title": "Lulu's First Walk of 2027 ❄️",
+ "seconds": 23.4,
+ "scenes": {
+  "0": "motion",
+  "1": "motion",
+  "2": "motion",
+  "3": "motion",
+  "4": "motion",
+  "5": "motion"
+ },
+ "voices": {
+  "mom": "Kore",
+  "lulu": "Leda",
+  "dad": "Achird"
+ },
+ "kaggle_secs": 9440,
+ "review": {},
+ "picks": [
+  [
+   0,
+   7.0
+  ],
+  [
+   1,
+   7.0
+  ],
+  [
+   2,
+   7.0
+  ],
+  [
+   3,
+   7.0
+  ],
+  [
+   4,
+   7.0
+  ],
+  [
+   5,
+   7.0
+  ]
+ ],
+ "at": "2027-01-02T04:15:53.385084+00:00"
+}
